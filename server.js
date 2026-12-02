@@ -175,7 +175,7 @@ function snapshot(u) {
   const cur = u.cur;
   return { t: 'state', now: Date.now(), me: pub(u), history: (u.hist || []).slice(0, 30), rounds: u.rounds || 0,
     round: cur ? cur.id : db.round + 1, myBets: cur ? cur.bets : ZERO(), released: cur ? cur.released : 0,
-    landed: cur ? cur.result.slice(0, cur.released) : [] };
+    landed: cur ? cur.result.slice(0, cur.released) : [], online: onlineN };
 }
 
 wss.on('connection', (ws, req) => {
@@ -197,6 +197,18 @@ wss.on('connection', (ws, req) => {
   ws.on('close', () => { clients.delete(c); });
 });
 setInterval(() => { for (const c of clients) { if (!c.ws.isAlive) { c.ws.terminate(); continue; } c.ws.isAlive = false; c.ws.ping(); } }, 25000);
+
+// 全站同一在线人数：120–300，每分钟小幅随机走动，所有客户端看到相同数字
+let onlineN = 160 + crypto.randomInt(101);
+function tickOnline() {
+  const step = crypto.randomInt(19) - 9; // -9..+9
+  onlineN = Math.max(120, Math.min(300, onlineN + step));
+}
+function broadcastOnline() {
+  const msg = JSON.stringify({ t: 'online', n: onlineN });
+  for (const c of clients) if (c.ws.readyState === 1) c.ws.send(msg);
+}
+setInterval(() => { tickOnline(); broadcastOnline(); }, 60000);
 
 function placeBet(c, m) {
   const u = c.user;

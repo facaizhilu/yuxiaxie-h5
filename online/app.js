@@ -31,7 +31,7 @@ const toObj = (arr) => { const o = {}; (arr || []).forEach((v, i) => { if (v) o[
 const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`; };
 const retrigger = (el, c) => { el.classList.remove(c); void el.offsetWidth; el.classList.add(c); };
 
-const S = { round: 0, phase: 'bet', offset: 0, balance: 0, chip: 10000, me: '', pending: {}, mine: {}, inflight: 0,
+const S = { round: 0, phase: 'bet', offset: 0, balance: 0, chip: 10000, me: '', pending: {}, mine: {}, pool: [0, 0, 0, 0, 0, 0], inflight: 0,
   lastBets: JSON.parse(localStorage.getItem('yxx_last') || '{}'), history: [], released: 0 };
 let token = localStorage.getItem('yxx_token') || '';
 let ws, sending = false, entered = false, pulling = false;
@@ -275,6 +275,7 @@ $('#switchUser').addEventListener('click', () => logout());
 const board = $('#board');
 board.innerHTML = SYMS.map((s, i) => { const c = CELLS[i]; return `
   <button class="ped" data-i="${i}" aria-label="${s.name}" style="left:${c[0]}%;top:${c[1]}%;width:${c[2]}%;height:${c[3]}%">
+    <div class="pool" id="pool${i}"></div>
     <div class="mine" id="mine${i}"></div>
     <div class="stack" id="stack${i}"></div>
     <div class="badge" id="badge${i}"></div>
@@ -295,9 +296,17 @@ function renderPed(i) {
   }
   $('#stack' + i).innerHTML = html;
 }
-function renderAll() { SYMS.forEach((_, i) => renderPed(i)); renderBalance(); }
+function renderPool(i) {
+  const v = S.pool[i] || 0, el = $('#pool' + i);
+  if (!el) return;
+  el.textContent = v ? fmt(v) : '';
+  el.classList.toggle('on', !!v);
+}
+function renderPools() { SYMS.forEach((_, i) => renderPool(i)); }
+function renderAll() { SYMS.forEach((_, i) => renderPed(i)); renderPools(); renderBalance(); }
 const histImgs = (r) => r.map((s) => `<img src="${IMG(s)}" alt="">`).join('');
 function setRound(n) { S.round = n; $('#round').textContent = `第 ${n} 局`; }
+function setOnline(n) { const el = $('#onlineN'); if (el && n) el.textContent = n; }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1600); }
 function flyChip(from, to) {
@@ -615,11 +624,41 @@ let cdEnd = 0, cdTimer = 0, cdLast = -1;
 function startCountdown() {
   clearInterval(cdTimer); cdEnd = Date.now() + CD_MS; cdLast = -1;
   cdBox.hidden = false; cdBig.className = 'cd-big'; tickCd(); cdTimer = setInterval(tickCd, 200);
+  startBots(true);
 }
 function resumeCountdown() {   // 拉绳失败：继续原倒计时（至少留 3 秒）
   clearInterval(cdTimer); cdEnd = Math.max(cdEnd, Date.now() + 3000); cdLast = -1; cdBox.hidden = false; tickCd(); cdTimer = setInterval(tickCd, 200);
+  startBots(false);
 }
-function stopCountdown() { clearInterval(cdTimer); cdTimer = 0; cdBox.hidden = true; cdBox.classList.remove('urgent'); cdBig.className = 'cd-big'; }
+function stopCountdown() { clearInterval(cdTimer); cdTimer = 0; cdBox.hidden = true; cdBox.classList.remove('urgent'); cdBig.className = 'cd-big'; stopBots(); }
+
+// 模拟其他玩家下注：仅展示在格子上的总额，不影响余额与结算
+const BOT_W = [8, 7, 6, 5, 4, 3, 2, 1, 1];
+let botTimer = 0;
+function botChip() {
+  let r = Math.random() * BOT_W.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < CHIPS.length; i++) { r -= BOT_W[i]; if (r < 0) return CHIPS[i].v; }
+  return CHIPS[0].v;
+}
+function stopBots() { clearTimeout(botTimer); botTimer = 0; }
+function startBots(reset) {
+  stopBots();
+  if (reset) { S.pool = [0, 0, 0, 0, 0, 0]; renderPools(); }
+  const next = () => {
+    if (S.phase !== 'bet' || pulling) return;
+    botTimer = setTimeout(() => {
+      if (S.phase !== 'bet' || pulling) return;
+      const n = 1 + (Math.random() < 0.28 ? 1 : 0);
+      for (let k = 0; k < n; k++) {
+        const i = Math.floor(Math.random() * 6);
+        S.pool[i] = (S.pool[i] || 0) + botChip();
+        renderPool(i);
+      }
+      next();
+    }, 380 + Math.random() * 1400);
+  };
+  next();
+}
 function tickCd() {
   if (S.phase !== 'bet' || pulling) return;
   const sec = Math.max(0, Math.ceil((cdEnd - Date.now()) / 1000));
@@ -671,7 +710,10 @@ function onMsg(m) {
   if (m.now) S.offset = m.now - Date.now();
   switch (m.t) {
     case 'auth': toast(m.error); logout(); break;
+    case 'online':
+      if (m.n) setOnline(m.n); break;
     case 'state':
+      if (m.online) setOnline(m.online);
       S.me = m.me.name; $('#meName').textContent = S.me;
       S.history = m.history || []; S.rounds = m.rounds || 0; setRound(m.round);
       if (S.phase !== 'show' && !D.some((d) => d.state === 'roll')) {

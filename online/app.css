@@ -563,3 +563,19 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
 #lobby .bnav button.on{color:#f3d991}
 #lobby .bnav svg{stroke:currentColor}
 .sheet .hrow img{background:#ead6b0;border-radius:50%}
+
+/* v17：下注板缩小并下移，舞台吃满上半剩余空间；他人下注总额；在线人数 */
+#lobby .online{color:#d9b569;font-size:10px;letter-spacing:.04em}
+#lobby .online span{color:#f3d991;font-family:var(--num);font-weight:700}
+#lobby .dot{background:#c9a24e;box-shadow:0 0 5px #c9a24e}
+#board .ped .pool{position:absolute;z-index:2;left:50%;top:7%;transform:translateX(-50%);
+  font:700 10px var(--num);color:#f0e0b8;padding:1px 6px;border-radius:8px;pointer-events:none;white-space:nowrap;
+  background:rgba(20,10,4,.75);border:1px solid rgba(201,162,78,.5);opacity:0;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+#board .ped .pool.on{opacity:1}
+@media (max-width:899px){
+  #lobby .wrap{height:100dvh;max-height:100dvh;min-height:100dvh;overflow:hidden;box-sizing:border-box;padding-bottom:0;gap:4px}
+  #lobby .hud-top{flex:none}
+  #lobby .stage,#stage{flex:1 1 auto;height:auto!important;min-height:0;max-height:none}
+  #lobby .bottom{flex:0 0 auto;max-height:50%;padding-top:0}
+  #board{width:min(76%,calc((50dvh - 168px) * 1008 / 636));max-width:100%;margin:0 auto;height:auto;aspect-ratio:1008/636}
+}
