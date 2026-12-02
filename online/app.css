@@ -564,7 +564,7 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
 #lobby .bnav svg{stroke:currentColor}
 .sheet .hrow img{background:#ead6b0;border-radius:50%}
 
-/* v17：下注板缩小并下移，舞台吃满上半剩余空间；他人下注总额；在线人数 */
+/* v17：他人下注总额；在线人数。v18：押注板铺满屏宽、下半屏、舞台吃剩余高度 */
 #lobby .online{color:#d9b569;font-size:10px;letter-spacing:.04em}
 #lobby .online span{color:#f3d991;font-family:var(--num);font-weight:700}
 #lobby .dot{background:#c9a24e;box-shadow:0 0 5px #c9a24e}
@@ -577,5 +577,7 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
   #lobby .hud-top{flex:none}
   #lobby .stage,#stage{flex:1 1 auto;height:auto!important;min-height:0;max-height:none}
   #lobby .bottom{flex:0 0 auto;max-height:50%;padding-top:0}
-  #board{width:min(76%,calc((50dvh - 168px) * 1008 / 636));max-width:100%;margin:0 auto;height:auto;aspect-ratio:1008/636}
+  /* 押注板铺满屏宽、无左右边距；高度随画面比例，过长时压扁以留在下半屏 */
+  #board{width:100vw;max-width:100vw;margin-left:calc(50% - 50vw);margin-right:calc(50% - 50vw);
+    height:min(calc(100vw * 636 / 1008),calc(50dvh - 168px));aspect-ratio:auto;border-radius:0;box-sizing:border-box}
 }
