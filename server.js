@@ -15,7 +15,9 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 const START_BAL = 10000;
 const CHIPS = [10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000];
 const MAX_BET_PER_ROUND = 100000000;
-const SYM_NAMES = ['大象', '兔子', '红鲤鱼', '老虎', '孔雀', '马'];
+// 六种图案（壁画风，2×3 押注顺序）：孔雀、虎、天马 / 兔、鲤、象
+const SYM_NAMES = ['孔雀', '虎', '天马', '兔', '鲤', '象'];
+const SYM_VER = 2;
 
 // ---------------- 存储（JSON 文件） ----------------
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -60,6 +62,14 @@ const keyOf = (u) => String(u).trim().toLowerCase();
   else console.log('refreshed test account balances to', bal);
   saveNow();
 })();
+// 图案编号已改为新顺序：旧的未结算局退款，旧历史清空（编号含义已变）
+if (db.symVer !== SYM_VER) {
+  for (const u of Object.values(db.users)) {
+    if (u.cur) { u.balance += (u.cur.bets || []).reduce((a, b) => a + b, 0); delete u.cur; }
+    u.hist = [];
+  }
+  db.symVer = SYM_VER; saveNow();
+}
 const USER_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]{3,16}$/;
 
 // ---------------- HTTP ----------------
@@ -180,7 +190,7 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (raw) => {
     let m; try { m = JSON.parse(raw); } catch (_) { return; }
     if (m.t === 'bet') return placeBet(c, m);
-    if (m.t === 'pull') return pull(c, m);
+    if (m.t === 'pull') return pull(c);
     if (m.t === 'cancel') return cancelBets(c);
     if (m.t === 'ping') return send(ws, { t: 'pong', now: Date.now() });
   });
@@ -213,16 +223,16 @@ function placeBet(c, m) {
   sendUser(u, { t: 'betok', balance: u.balance, myBets: mine, total, round: u.cur.id });
 }
 
-function pull(c, m) {
-  const u = c.user, cur = u.cur;
-  if (!cur || !cur.bets.some(Boolean)) return send(c.ws, { t: 'pullfail', error: '请先下注' });
-  const n = m.n === 3 ? 3 : 1;
-  const from = cur.released, k = Math.min(n, 3 - from);
-  if (k <= 0) return send(c.ws, { t: 'pullfail', error: '骰子已全部放下' });
-  cur.released += k;
-  const drops = [];
-  for (let i = from; i < from + k; i++) drops.push({ i, s: cur.result[i] });
-  if (cur.released < 3) { save(); return sendUser(u, { t: 'drop', drops, done: false }); }
+// 单次拉绳：木板翻下，三颗骰子一起落下，立即结算。未下注时（倒计时自动拉绳）也开一局，仅展示结果。
+function pull(c) {
+  const u = c.user, now = Date.now();
+  if (u.lastPull && now - u.lastPull < 1500) return send(c.ws, { t: 'pullfail', error: '请稍候' });
+  u.lastPull = now;
+  let cur = u.cur;
+  if (!cur) { db.round++; cur = { id: db.round, bets: ZERO(), result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
+  const from = cur.released || 0, drops = [];
+  for (let i = from; i < 3; i++) drops.push({ i, s: cur.result[i] });
+  cur.released = 3;
   const r = cur.result, cnt = ZERO();
   r.forEach((s) => cnt[s]++);
   let win = 0, bet = 0;

@@ -195,6 +195,7 @@ window.SND = (function () {
     // —— 拉绳放骰 ——
     grab() { play('tap', { v: 0.45, rate: 0.7 }); },
     notch(lv) { play('tick', { v: lv === 2 ? 0.8 : 0.5, rate: lv === 2 ? 0.75 : 1.1 }); if (lv === 2) play('chipsHandle1', { v: 0.4, rate: 0.7 }); },
+    beep(n) { play('tick', { v: 1, rate: n <= 1 ? 0.72 : 0.95 }); play('hit', { v: 0.22, rate: 1.9 }); },   // 最后 5 秒倒数
     ropeBack() { play('chipsCollide1', { v: 0.3, rate: 0.6 }); },
     release() { duck(0.45, 0.15); play('lock', { v: 0.9, rate: 1.15 }); play('hit', { v: 0.35, rate: 1.6, at: 0.02 }); },
     rollDie(pan) { play(pick(['dieShuffle1', 'dieShuffle2']), { v: 0.6, pan, rate: rnd(1, 1.2) }); play(pick(['diceThrow1', 'diceThrow2']), { v: 0.45, pan, at: 0.35, rate: rnd(0.95, 1.15) }); },

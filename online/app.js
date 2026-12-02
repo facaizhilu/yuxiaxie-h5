@@ -1,15 +1,18 @@
 // 鱼虾蟹 · 骰运星河  客户端（登录 + 单人局：下注 → 确认 → 拉绳放骰）
 const $ = (s) => document.querySelector(s);
 const SND = window.SND;
+// 壁画风六图案，押注顺序 2×3：孔雀 / 虎 / 天马，兔 / 鲤 / 象（与服务器编号一致）
 const SYMS = [
-  { id: 'elephant', short: '大象', name: '星河象', cls: '' },
-  { id: 'rabbit', short: '兔子', name: '瑞祥兔', cls: 'gold' },
-  { id: 'carp', short: '锦鲤', name: '鸿运锦鲤', cls: 'red' },
-  { id: 'tiger', short: '老虎', name: '威武虎', cls: 'amber' },
-  { id: 'peacock', short: '孔雀', name: '孔雀开屏', cls: '' },
-  { id: 'horse', short: '骏马', name: '骏马奔腾', cls: 'gold' },
+  { id: 'peacock', short: '孔雀', name: '孔雀开屏' },
+  { id: 'tiger', short: '虎', name: '威武虎' },
+  { id: 'pegasus', short: '天马', name: '天马飞腾' },
+  { id: 'rabbit', short: '兔', name: '瑞祥兔' },
+  { id: 'carp', short: '鲤', name: '鸿运锦鲤' },
+  { id: 'elephant', short: '象', name: '吉祥象' },
 ];
-const IMG = (i) => `/o/img/${SYMS[i].id}.webp`;
+const IMG = (i) => `/o/img/m-${SYMS[i].id}.webp?v=${window.__V}`;
+// 押注格在壁画底板图上的位置（%：left, top, width, height）
+const CELLS = [[11.7, 8.6, 25.2, 39.6], [36.9, 8.6, 25.1, 39.6], [62, 8.6, 26.1, 39.6], [6.2, 48.4, 29.2, 41.8], [35.4, 48.4, 28.1, 41.8], [63.5, 48.4, 30.3, 41.8]];
 const CHIPS = [
   { v: 10000, c: '#4d72d6' },
   { v: 20000, c: '#9a7a3c' },
@@ -270,15 +273,12 @@ $('#switchUser').addEventListener('click', () => logout());
 
 // ================= 大厅构建 =================
 const board = $('#board');
-board.innerHTML = SYMS.map((s, i) => `
-  <button class="ped ${s.cls}" data-i="${i}">
-    <i class="frame"></i>
-    <div class="inner"><i class="plat"></i><img class="fig" src="${IMG(i)}" alt="${s.short}" draggable="false"></div>
+board.innerHTML = SYMS.map((s, i) => { const c = CELLS[i]; return `
+  <button class="ped" data-i="${i}" aria-label="${s.name}" style="left:${c[0]}%;top:${c[1]}%;width:${c[2]}%;height:${c[3]}%">
     <div class="mine" id="mine${i}"></div>
     <div class="stack" id="stack${i}"></div>
-    <div class="lbl"><span class="nm">${s.name}</span></div>
     <div class="badge" id="badge${i}"></div>
-  </button>`).join('');
+  </button>`; }).join('');
 const peds = [...board.querySelectorAll('.ped')];
 $('#chips').innerHTML = CHIPS.map((c) => `<button class="chip${c.v === S.chip ? ' sel' : ''}" data-v="${c.v}" style="--c:${c.c}">${fmt(c.v)}</button>`).join('');
 
@@ -317,8 +317,12 @@ function selectChip(b) {
   SND.tap();
 }
 const chipsEl = $('#chips');
+let chipTouch = null;   // 筹码一行可左右滑动：滑动时不当作点击
+chipsEl.addEventListener('touchstart', (e) => { const t = e.touches[0]; chipTouch = { x: t.clientX, y: t.clientY, sl: chipsEl.scrollLeft }; }, { passive: true });
 chipsEl.addEventListener('touchend', (e) => {
   const b = e.target.closest('.chip'); if (!b) return;
+  const t = e.changedTouches[0], ct = chipTouch; chipTouch = null;
+  if (ct && (Math.abs(t.clientX - ct.x) > 8 || Math.abs(chipsEl.scrollLeft - ct.sl) > 4)) return;
   e.preventDefault();
   selectChip(b);
 }, { passive: false });
@@ -366,7 +370,7 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') $('#
 $('#navHist').addEventListener('click', () => sheet(`<h3>开奖历史</h3>${S.history.slice(0, 30).map((r, k) => `<div class="hrow"><span style="width:56px">#${S.rounds - k}</span>${histImgs(r)}<span>${r.map((s) => SYMS[s].short).join(' · ')}</span></div>`).join('') || '<p>暂无记录</p>'}`));
 $('#navFair').addEventListener('click', () => sheet(`<h3>规则说明</h3><ul>
   <li>选择筹码，点击图案即可下注，点一次下一注，可连续快速点击。</li>
-  <li>拉下右侧拉绳放下骰子：轻拉放下一颗，用力拉到底放下全部。第一次拉绳后本局下注锁定。</li>
+  <li>每局 30 秒倒计时，到 0 自动拉绳；下注成功后可提前拉下右侧拉绳。拉一次，木板翻下，三颗骰子一起落下，本局下注锁定。</li>
   <li>「取消下注」可在拉绳前取消本局全部下注并退还金币。</li>
   <li>押中的图案每出现 1 次，赔付 1 倍下注额并退还本金（出现 2 次赔 2 倍，3 次赔 3 倍）。</li>
   <li>第一次点击下注时服务器用加密随机数（crypto.randomInt）定下结果，每位玩家独立一局。</li>
@@ -377,30 +381,35 @@ $('#navMenu').addEventListener('click', () => {
   $('#mOut').onclick = () => { $('#sheet').hidden = true; logout(); };
 });
 
-// ================= 斜坡舞台（CSS 3D 骰子） =================
-const stageEl = $('#stage'), diceBox = $('#dice'), fxBox = $('#fx'), barEl = $('#bar'), ropeEl = $('#rope'), handleEl = $('#handle'), hintEl = $('#pullHint');
+// ================= 古风舞台（横杠 + 全长木板，CSS 3D 骰子） =================
+const stageEl = $('#stage'), diceBox = $('#dice'), fxBox = $('#fx'), barEl = $('#bar'), plankEl = $('#plank'), ropeEl = $('#rope'), handleEl = $('#handle'), hintEl = $('#pullHint');
+const cdBox = $('#cdBox'), cdNum = $('#cdNum'), cdBig = $('#cdBig');
 const FACES = ['ft', 'ff', 'fr', 'fl', 'fb', 'fk'];
 const RF = { ft: [0, 0], ff: [90, 0], fb: [-90, 0], fk: [180, 0], fr: [0, -90], fl: [0, 90] };   // 把该面转到正上方
 const PERM = [[0, 2, 5, 1, 4, 3], [1, 3, 4, 2, 5, 0], [5, 0, 2, 3, 1, 4]];                      // 每颗骰子 6 面的图案
 const STY = [
-  { base: ['#f4f6fa', '#9aa3b2'], rim: '#7fe9ff', medal: ['#1b2633', '#0a1018'] },
-  { base: ['#9a1a28', '#2e050a'], rim: '#ffcf7a', medal: ['#3a0a10', '#120204'] },
-  { base: ['#ffe3a0', '#a8741e'], rim: '#fff2c4', medal: ['#3a2508', '#140b02'] },
+  { base: ['#f6ecd2', '#d8c49a'], rim: '#b8862e', medal: ['#f1e2c0', '#d9c08e'] },
+  { base: ['#b8362a', '#6e1810'], rim: '#e8c46a', medal: ['#f1e2c0', '#d9c08e'] },
+  { base: ['#f0d58a', '#b8862e'], rim: '#7a4f16', medal: ['#f1e2c0', '#d9c08e'] },
 ];
-const TILT = -26;
+const TILT = -22;
+const PLANK_UP = 90, PLANK_DOWN = 20;                // 木板：平放（承托骰子）→ 前沿向观众一侧翻下约 70°
 let G = {}, faceURL = [[], [], []];
-const D = [0, 1, 2].map((i) => ({ i, state: 'held', yaw: 18 + i * 3, el: null, ghosts: [] }));
+const D = [0, 1, 2].map((i) => ({ i, state: 'held', face: 'ff', el: null, ghosts: [] }));
 
 function faceImg(img, st) {
   const S2 = 256, k = S2 / 320, cv = document.createElement('canvas'); cv.width = cv.height = S2; const g = cv.getContext('2d');
   const bg = g.createRadialGradient(S2 * 0.35, S2 * 0.3, 10 * k, S2 / 2, S2 / 2, S2 * 0.75); bg.addColorStop(0, st.base[0]); bg.addColorStop(1, st.base[1]);
   g.fillStyle = bg; g.fillRect(0, 0, S2, S2);
-  g.strokeStyle = st.rim; g.globalAlpha = 0.55; g.lineWidth = 4 * k; g.strokeRect(18 * k, 18 * k, S2 - 36 * k, S2 - 36 * k); g.globalAlpha = 1;
-  const md = g.createRadialGradient(S2 / 2, S2 / 2, 20 * k, S2 / 2, S2 / 2, S2 * 0.4); md.addColorStop(0, st.medal[0]); md.addColorStop(1, st.medal[1]);
-  g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.38, 0, 7); g.fillStyle = md; g.fill();
-  g.lineWidth = 5 * k; g.strokeStyle = st.rim; g.stroke();
-  g.save(); g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.36, 0, 7); g.clip();
-  const r = S2 * 0.64; try { g.drawImage(img, (S2 - r) / 2, (S2 - r) / 2, r, r); } catch (_) {} g.restore();
+  g.strokeStyle = st.rim; g.globalAlpha = 0.7; g.lineWidth = 4 * k; g.strokeRect(16 * k, 16 * k, S2 - 32 * k, S2 - 32 * k); g.globalAlpha = 1;
+  const md = g.createRadialGradient(S2 / 2, S2 * 0.45, 20 * k, S2 / 2, S2 / 2, S2 * 0.42); md.addColorStop(0, st.medal[0]); md.addColorStop(1, st.medal[1]);
+  g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.4, 0, 7); g.fillStyle = md; g.fill();
+  g.lineWidth = 6 * k; g.strokeStyle = '#c9a24e'; g.stroke();
+  g.lineWidth = 2 * k; g.strokeStyle = '#6a4418'; g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.37, 0, 7); g.stroke();
+  g.save(); g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.365, 0, 7); g.clip();
+  const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1, box = S2 * 0.64, sc = Math.min(box / iw, box / ih);
+  try { g.drawImage(img, (S2 - iw * sc) / 2, (S2 - ih * sc) / 2, iw * sc, ih * sc); } catch (_) {}
+  g.restore();
   return cv.toDataURL('image/png');
 }
 function cubeHTML(i) { return '<i class="die-sh"></i><div class="die">' + FACES.map((f, k) => `<i class="f ${f}" style="background-image:url(${faceURL[i][PERM[i][k]]})"></i>`).join('') + '</div>'; }
@@ -410,79 +419,130 @@ function buildDice() {
     d.ghosts = [0, 1].map((k) => { const g = document.createElement('div'); g.className = 'die-wrap ghost g' + k; g.innerHTML = cubeHTML(d.i); diceBox.appendChild(g); return g; });
     d.el = document.createElement('div'); d.el.className = 'die-wrap'; d.el.innerHTML = cubeHTML(d.i); diceBox.appendChild(d.el);
   });
+  randomFaces();
+}
+// 每局开始：三颗骰子正面朝向观众，随机三种不同图案
+function randomFaces() {
+  const pool = [0, 1, 2, 3, 4, 5];
+  for (let k = pool.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
+  D.forEach((d, i) => { d.face = FACES[PERM[i].indexOf(pool[i])]; });
 }
 function layout() {
   const W = stageEl.clientWidth, H = stageEl.clientHeight; if (!W || !H) return;
-  const ds = Math.round(Math.min(56, W * 0.135, H * 0.15));
-  const barY = Math.round(Math.max(H * 0.3, 54 + ds + 12));
+  const ds = Math.round(Math.max(34, Math.min(50, W * 0.125, H * 0.12)));
+  const barY = Math.round(Math.max(H * 0.25, 66 + ds));
+  const trayY = Math.round(H * 0.84);
   const handleY = Math.round(Math.min(barY + H * 0.36, H - 70));
-  G = { W, H, ds, barY, holdY: barY - ds / 2 - 3, edgeY: H * 0.58, landY: H * 0.79, hx: [0.32, 0.5, 0.68].map((f) => W * f),
-    lx: [0.25, 0.5, 0.75].map((f) => W * f), handleY, D: Math.max(50, Math.min(H * 0.3, H - handleY - 24)), lift: 0, drag: 0 };
-  stageEl.style.setProperty('--ds', ds + 'px'); stageEl.style.setProperty('--barY', barY + 'px');
+  G = { W, H, ds, barY, holdY: barY + 12 - ds * 0.5, landY: trayY - ds * 0.18, trayY,
+    hx: [-1, 0, 1].map((k) => W / 2 + k * ds * 1.42), lx: [0.33, 0.5, 0.67].map((f) => W * f), handleY,
+    D: Math.max(50, Math.min(H * 0.3, H - handleY - 24)), drag: 0 };
+  stageEl.style.setProperty('--ds', ds + 'px'); stageEl.style.setProperty('--barY', barY + 'px'); stageEl.style.setProperty('--trayY', trayY + 'px');
   hintEl.style.top = (handleY + 26) + 'px';
   drawRope(); D.forEach((d) => { if (d.state !== 'roll') place(d); });
 }
 function drawRope() {
-  const top = G.barY - G.lift, hy = G.handleY + G.drag;
-  barEl.style.transform = `translateY(${-G.lift}px)`;
+  const top = G.barY, hy = G.handleY + G.drag;
   ropeEl.style.top = top + 'px'; ropeEl.style.height = (hy - top) + 'px';
 }
-function tf(x, y, sc, yaw, ax, az, face) {
-  const [rx, rz] = RF[face];
-  return [`translate3d(${x - G.ds / 2}px,${y - G.ds / 2}px,0) scale(${sc})`, `rotateX(${TILT}deg) rotateY(${yaw}deg) rotateX(${ax}deg) rotateZ(${az}deg) rotateX(${rx}deg) rotateZ(${rz}deg)`];
+// 四元数：骰子从「正面朝前」连续翻滚到「结果面朝上」，中途不跳面
+const qa = (x, y, z, deg) => { const h = deg * Math.PI / 360, s2 = Math.sin(h); return [Math.cos(h), x * s2, y * s2, z * s2]; };
+const qm = (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+  a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
+function qOf(yaw, ax, az, face) { const [rx, rz] = RF[face]; return [qa(0, 1, 0, yaw), qa(1, 0, 0, ax), qa(0, 0, 1, az), qa(1, 0, 0, rx), qa(0, 0, 1, rz)].reduce(qm); }
+function slerp(a, b, t) {
+  let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; if (d < 0) { b = b.map((v) => -v); d = -d; }
+  if (d > 0.9995) { const r = a.map((v, k) => v + (b[k] - v) * t), n = Math.hypot(...r); return r.map((v) => v / n); }
+  const th = Math.acos(d), s0 = Math.sin((1 - t) * th) / Math.sin(th), s1 = Math.sin(t * th) / Math.sin(th);
+  return a.map((v, k) => v * s0 + b[k] * s1);
 }
+function qCSS(q) { const w = Math.max(-1, Math.min(1, q[0])), ang = 2 * Math.acos(w) * 180 / Math.PI, n = Math.hypot(q[1], q[2], q[3]); return n < 1e-6 ? 'rotateX(0deg)' : `rotate3d(${q[1] / n},${q[2] / n},${q[3] / n},${ang}deg)`; }
+function tq(x, y, sc, q) { return [`translate3d(${x - G.ds / 2}px,${y - G.ds / 2}px,0) scale(${sc})`, `rotateX(${TILT}deg) ${qCSS(q)}`]; }
+function tf(x, y, sc, yaw, ax, az, face) { return tq(x, y, sc, qOf(yaw, ax, az, face)); }
 function apply(el, t) { el.style.transform = t[0]; el.firstChild.nextSibling.style.transform = t[1]; }
 function place(d) {
   if (d.state === 'landed') apply(d.el, tf(d.lx, d.ly, 1.16, d.yawF, 0, 0, d.face));
-  else apply(d.el, tf(G.hx[d.i], G.holdY, 1, d.yaw, 0, 0, 'ft'));
+  else apply(d.el, tf(G.hx[d.i], G.holdY, 1, 0, -90, 0, d.face));   // 正立，正面朝向观众
   d.ghosts.forEach((g) => { g.style.opacity = 0; });
   d.el.style.opacity = 1;
 }
-// 骰子运动：沿斜坡加速滚下 → 冲出坡边落到平台 → 弹跳两次 → 停稳（结果面朝上）
-const T_ROLL = 1.9, P_EDGE = 0.5, SEG = [0, 0.42, 0.7, 0.88, 1], AMP = [0.075, 0.032, 0.012, 0];
-function motion(d, t) {
-  const p = Math.max(0, Math.min(1, t / T_ROLL));
-  let s, hop = 0, seg = -1;
-  if (p < P_EDGE) { const q = p / P_EDGE; s = 0.58 * q * q; hop = Math.abs(Math.sin(q * Math.PI * 3)) * G.H * 0.012 * q; }
-  else {
-    const q = (p - P_EDGE) / (1 - P_EDGE); s = 0.58 + 0.42 * (1 - Math.pow(1 - q, 2.2));
-    for (let k = 0; k < 4; k++) if (q >= SEG[k] && q < SEG[k + 1]) { seg = k; hop = Math.sin((q - SEG[k]) / (SEG[k + 1] - SEG[k]) * Math.PI) * AMP[k] * G.H; }
-    if (q >= 1) seg = 4;
-  }
-  const x0 = G.hx[d.i], y0 = G.holdY, ye = G.edgeY - G.ds * 0.3;
-  const x = x0 + (d.lx - x0) * s, yBase = s < 0.58 ? y0 + (ye - y0) * (s / 0.58) : ye + (d.ly - ye) * ((s - 0.58) / 0.42);
-  const e = 1 - Math.pow(1 - p, 1.7);
-  return { tr: tf(x, yBase - hop, 1 + 0.16 * s, d.yaw + (d.yawF - d.yaw) * e, d.ax0 * (1 - e), d.az0 * (1 - e), d.face), seg, x, y: yBase };
+function setPlank(a) { plankEl.style.transform = `rotateX(${a}deg)`; }
+let plankAnim = 0;
+function animPlank(from, to, ms, ease, done) {
+  cancelAnimationFrame(plankAnim); const t0 = performance.now();
+  const f = (n) => { const k = Math.min(1, (n - t0) / ms); setPlank(from + (to - from) * ease(k)); if (k < 1) plankAnim = requestAnimationFrame(f); else if (done) done(); };
+  plankAnim = requestAnimationFrame(f);
 }
-let rafOn = false, onAllLanded = null;
+// 拉绳：木板在后沿铰链处翻下（重力加速），到位后轻微回弹
+function flipPlank() {
+  animPlank(PLANK_UP, PLANK_DOWN - 6, 190, (k) => k * k, () => animPlank(PLANK_DOWN - 6, PLANK_DOWN, 260, (k) => 1 - Math.pow(1 - k, 2) + Math.sin(k * Math.PI) * 0.35));
+}
+function raisePlank() { animPlank(PLANK_DOWN, PLANK_UP, 420, (k) => 1 - Math.pow(1 - k, 3)); }
+
+// 骰子运动：自由落体（加速）→ 落入托盘 → 弹跳三次逐渐减弱并滚动 → 停稳（结果面朝上）
+const BOUNCE = 0.36, NB = 3;
+function plan(d) {
+  const h = Math.max(40, d.ly - G.holdY), tFall = 0.52 + (Math.random() - 0.5) * 0.04, g = 2 * h / (tFall * tFall);
+  let v = g * tFall * BOUNCE; const segs = [];
+  let t = tFall;
+  for (let k = 0; k < NB; k++) { const dur = 2 * v / g; segs.push({ t0: t, dur, v }); t += dur; v *= BOUNCE; }
+  return { g, tFall, segs, T: t + 0.12 };
+}
+function motion(d, t) {
+  const P = d.plan, p = Math.max(0, Math.min(1, t / P.T));
+  let y, seg = 0, xs;
+  if (t < P.tFall) { y = G.holdY + 0.5 * P.g * t * t; xs = 0.55 * (t / P.tFall); }
+  else {
+    y = d.ly; seg = 1;
+    for (let k = 0; k < P.segs.length; k++) {
+      const s = P.segs[k];
+      if (t >= s.t0) seg = k + 1;
+      if (t >= s.t0 && t < s.t0 + s.dur) { const u = t - s.t0; y = d.ly - (s.v * u - 0.5 * P.g * u * u); }
+    }
+    if (t >= P.T) seg = NB + 1;
+    xs = 0.55 + 0.45 * (1 - Math.pow(1 - Math.min(1, (t - P.tFall) / (P.T - P.tFall)), 2));
+  }
+  const x = G.hx[d.i] + (d.lx - G.hx[d.i]) * xs;
+  const e = 1 - Math.pow(1 - p, 2.1);
+  const sc = 1 + 0.16 * Math.min(1, t / P.tFall);
+  const q = qm(slerp(d.q0, d.q1, e), qa(d.sax[0], d.sax[1], d.sax[2], d.spin * e));
+  return { tr: tq(x, y, sc, q), seg, x, y };
+}
+let rafOn = false;
 function loop() {
   const now = performance.now() / 1000; let any = false;
   for (const d of D) {
     if (d.state !== 'roll') continue; any = true;
     const t = now - d.t0; if (t < 0) continue;
     const m = motion(d, t); apply(d.el, m.tr);
-    d.ghosts.forEach((g, k) => { const lag = 0.045 * (k + 1), mg = motion(d, t - lag); apply(g, mg.tr); g.style.opacity = t > T_ROLL * 0.85 || t < lag ? 0 : (k ? 0.16 : 0.32); });
+    d.ghosts.forEach((g, k) => { const lag = 0.035 * (k + 1), mg = motion(d, t - lag); apply(g, mg.tr); g.style.opacity = t > d.plan.tFall || t < lag ? 0 : (k ? 0.14 : 0.28); });
     if (m.seg > d.seg) {
-      if (m.seg >= 1 && m.seg <= 3) { const st = [1, 0.55, 0.3][m.seg - 1]; SND.bounce(st, (m.x / G.W - 0.5) * 1.4); impact(m.x, m.y + G.ds * 0.45, st); if (m.seg === 1 && navigator.vibrate) navigator.vibrate(15); }
+      if (m.seg >= 1 && m.seg <= NB) { const st = [1, 0.5, 0.25][m.seg - 1]; SND.bounce(st, (m.x / G.W - 0.5) * 1.4); impact(m.x, m.y + G.ds * 0.5, st); if (m.seg === 1 && navigator.vibrate) navigator.vibrate(15); }
       d.seg = m.seg;
     }
-    if (t >= T_ROLL) { d.state = 'landed'; place(d); dieDone(); }
+    if (t >= d.plan.T) { d.state = 'landed'; place(d); dieDone(); }
   }
   if (any) requestAnimationFrame(loop); else rafOn = false;
 }
 function impact(x, y, st) {
   const r = document.createElement('i'); r.className = 'fx-ring'; r.style.cssText = `left:${x}px;top:${y}px;--s:${0.6 + st}`; fxBox.appendChild(r);
-  for (let k = 0; k < Math.round(4 + st * 8); k++) {
-    const sp = document.createElement('i'); sp.className = 'spark' + (k % 3 ? '' : ' c');
-    const a = Math.PI * (1.05 + Math.random() * 0.9), v = (24 + Math.random() * 46) * (0.5 + st);
+  for (let k = 0; k < Math.round(3 + st * 6); k++) {
+    const sp = document.createElement('i'); sp.className = 'spark';
+    const a = Math.PI * (1.05 + Math.random() * 0.9), v = (20 + Math.random() * 40) * (0.5 + st);
     sp.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(a) * v}px;--dy:${Math.sin(a) * v * 0.7}px`; fxBox.appendChild(sp);
   }
   setTimeout(() => { fxBox.innerHTML = ''; }, 800);
 }
 function rollDie(i, sym, delay) {
-  const d = D[i], face = FACES[PERM[i].indexOf(sym)], [rx, rz] = RF[face], sg = Math.random() < 0.5 ? -1 : 1;
-  Object.assign(d, { state: 'roll', face, seg: 0, t0: performance.now() / 1000 + delay, lx: G.lx[i] + (Math.random() - 0.5) * G.W * 0.04, ly: G.landY + (i === 1 ? 0.03 : -0.01) * G.H + (Math.random() - 0.5) * G.H * 0.03,
-    yawF: (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 20), ax0: 1080 + 360 * Math.floor(Math.random() * 2) - rx, az0: 360 * sg - rz, sym });
+  const d = D[i], sg = Math.random() < 0.5 ? -1 : 1;
+  const start = d.face;                                   // 当前朝前的面；结果面最终朝上
+  d.face = FACES[PERM[i].indexOf(sym)];
+  Object.assign(d, { state: 'roll', seg: 0, t0: performance.now() / 1000 + delay, sym, startFace: start,
+    lx: G.lx[i] + (Math.random() - 0.5) * G.W * 0.05, ly: G.landY + (i === 1 ? 0.02 : -0.01) * G.H + (Math.random() - 0.5) * G.H * 0.02,
+    yawF: sg * (12 + Math.random() * 22) });
+  d.q0 = qOf(0, -90, 0, start); d.q1 = qOf(d.yawF, 0, 0, d.face);
+  const ay = (Math.random() - 0.5) * 0.6, az = (Math.random() - 0.5) * 0.8, n = Math.hypot(1, ay, az);
+  d.sax = [1 / n, ay / n, az / n]; d.spin = 720 * (Math.random() < 0.3 ? 2 : 1);
+  d.plan = plan(d);
   setTimeout(() => SND.rollDie((G.hx[i] / G.W - 0.5) * 1.2), delay * 1000);
   if (!rafOn) { rafOn = true; requestAnimationFrame(loop); }
 }
@@ -493,26 +553,17 @@ let pendingSettle = null;
 function dieDone() {
   if (D.some((d) => d.state === 'roll')) return;
   if (pendingSettle) { const m = pendingSettle; pendingSettle = null; setTimeout(() => showResult(m), 300); }
-  else { pulling = false; if (S.released < 3) { lowerBar(); armHint(); } }
+  else pulling = false;
 }
 
-// 横杠：放骰时竖直抬起，剩余骰子时放回
-function liftBar(px) { animLift(px); }
-function lowerBar() { animLift(0); }
-let liftAnim = null;
-function animLift(to) {
-  cancelAnimationFrame(liftAnim); const from = G.lift, t0 = performance.now();
-  const f = (n) => { const k = Math.min(1, (n - t0) / 220); G.lift = from + (to - from) * (1 - Math.pow(1 - k, 3)); drawRope(); if (k < 1) liftAnim = requestAnimationFrame(f); };
-  liftAnim = requestAnimationFrame(f);
-}
-
-// ================= 拉绳（触屏 / 鼠标拖动把手） =================
+// ================= 拉绳（触屏 / 鼠标拖动把手，拉一次即放下三颗骰子） =================
 let drag = null;
-const LIGHT = 16;
+const LIGHT = 22;
+const betReady = () => sum(S.mine) > 0 && !S.inflight;
 function canPull(quiet) {
-  if (pulling || S.phase === 'show') return false;
-  if (!sum(S.mine)) { if (!quiet) toast('请先下注'); return false; }
-  return S.released < 3;
+  if (pulling || S.phase !== 'bet') return false;
+  if (!betReady()) { if (!quiet) toast(S.inflight ? '下注确认中…' : '请先下注，或等待倒计时自动拉绳'); return false; }
+  return true;
 }
 ropeEl.addEventListener('pointerdown', (e) => {
   if (drag) return; e.preventDefault();
@@ -521,52 +572,86 @@ ropeEl.addEventListener('pointerdown', (e) => {
 ropeEl.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id) return;
   const d = Math.max(0, Math.min(G.D, e.clientY - drag.y0)); G.drag = d;
-  if (!pulling) G.lift = Math.min(6, d * 0.06);
-  const lv = d >= G.D * 0.82 ? 2 : d >= LIGHT ? 1 : 0;
-  if (lv > drag.lv) { SND.notch(lv); if (navigator.vibrate) navigator.vibrate(lv === 2 ? 20 : 8); }
+  const lv = d >= LIGHT ? 1 : 0;
+  if (lv > drag.lv) { SND.notch(2); if (navigator.vibrate) navigator.vibrate(15); }
   drag.lv = lv; drawRope();
 });
+function ropeSpring() {
+  const from = G.drag, t0 = performance.now();
+  const f = (n) => { const k = Math.min(1, (n - t0) / 260); G.drag = from * Math.pow(1 - k, 3) * (1 + 0.15 * Math.sin(k * 9)); drawRope(); if (k < 1) requestAnimationFrame(f); else { G.drag = 0; drawRope(); } };
+  requestAnimationFrame(f);
+  SND.ropeBack();
+}
 function endDrag(e) {
   if (!drag || (e && e.pointerId !== drag.id)) return;
   const lv = drag.lv; drag = null;
-  const from = G.drag, t0 = performance.now();
-  const f = (n) => { const k = Math.min(1, (n - t0) / 260); G.drag = from * Math.pow(1 - k, 3) * (1 + 0.15 * Math.sin(k * 9)); if (!pulling && G.lift < 8) G.lift = Math.max(0, G.lift * (1 - k)); drawRope(); if (k < 1) requestAnimationFrame(f); else { G.drag = 0; drawRope(); } };
-  requestAnimationFrame(f);
-  SND.ropeBack();
-  if (lv && canPull()) doPull(lv === 2 ? 3 : 1); else armHint();
+  ropeSpring();
+  if (lv && canPull()) doPull(); else armHint();
 }
 ropeEl.addEventListener('pointerup', endDrag); ropeEl.addEventListener('pointercancel', endDrag);
-function doPull(n) {
-  if (!ws || ws.readyState !== 1) return toast('网络连接中，请稍候');
-  pulling = true; ws.send(JSON.stringify({ t: 'pull', n }));
+function doPull() {
+  if (!ws || ws.readyState !== 1) { toast('网络连接中，请稍候'); return false; }
+  pulling = true; stopCountdown(); ws.send(JSON.stringify({ t: 'pull' })); return true;
 }
-window.__pull = (n) => { if (canPull()) { SND.ropeBack(); doPull(n); } };   // 调试 / 自动化测试用
+// 倒计时到 0：自动拉绳（未下注也开一局，只展示结果）
+function autoPull() {
+  if (pulling || S.phase !== 'bet' || drag || S.inflight) return;
+  if (!ws || ws.readyState !== 1) return;
+  hideHint();
+  const t0 = performance.now(), to = Math.min(G.D, 60);
+  const f = (n) => { const k = Math.min(1, (n - t0) / 180); G.drag = to * k * k; drawRope(); if (k < 1) requestAnimationFrame(f); else { ropeSpring(); doPull(); } };
+  SND.notch(2); requestAnimationFrame(f);
+}
+window.__pull = () => { if (canPull()) { SND.ropeBack(); doPull(); } };   // 调试 / 自动化测试用
 
-// 拉绳提示箭头：玩家一段时间没拉才出现，每 2 秒弹两下（暗→亮）
+// 拉绳提示箭头：下注后一段时间没拉才出现
 let hintT;
 function hideHint() { clearTimeout(hintT); hintEl.classList.remove('on'); }
 function armHint() { hideHint(); if (!canPull(true)) return; hintT = setTimeout(() => { if (canPull(true) && !drag) hintEl.classList.add('on'); }, 4000); }
 
+// ================= 30 秒倒计时（最后 5 秒大字 + 提示音） =================
+const CD_MS = 30000;
+let cdEnd = 0, cdTimer = 0, cdLast = -1;
+function startCountdown() {
+  clearInterval(cdTimer); cdEnd = Date.now() + CD_MS; cdLast = -1;
+  cdBox.hidden = false; cdBig.className = 'cd-big'; tickCd(); cdTimer = setInterval(tickCd, 200);
+}
+function resumeCountdown() {   // 拉绳失败：继续原倒计时（至少留 3 秒）
+  clearInterval(cdTimer); cdEnd = Math.max(cdEnd, Date.now() + 3000); cdLast = -1; cdBox.hidden = false; tickCd(); cdTimer = setInterval(tickCd, 200);
+}
+function stopCountdown() { clearInterval(cdTimer); cdTimer = 0; cdBox.hidden = true; cdBox.classList.remove('urgent'); cdBig.className = 'cd-big'; }
+function tickCd() {
+  if (S.phase !== 'bet' || pulling) return;
+  const sec = Math.max(0, Math.ceil((cdEnd - Date.now()) / 1000));
+  if (sec !== cdLast) {
+    cdLast = sec; cdNum.textContent = sec; cdBox.classList.toggle('urgent', sec <= 5);
+    if (sec >= 1 && sec <= 5) { cdBig.textContent = sec; cdBig.className = 'cd-big'; void cdBig.offsetWidth; cdBig.className = 'cd-big go'; SND.beep(sec); }
+    else cdBig.className = 'cd-big';
+  }
+  if (sec <= 0) autoPull();
+}
+
 // ================= 回合流程 =================
 function onDrop(m) {
-  hideHint(); SND.release(); liftBar(Math.round(G.ds * 0.85));
+  hideHint(); stopCountdown(); SND.release(); flipPlank();
   S.phase = 'drop'; board.classList.add('locked');
-  m.drops.forEach((d, k) => { S.released = Math.max(S.released, d.i + 1); rollDie(d.i, d.s, 0.12 + k * 0.32); });
+  m.drops.forEach((d, k) => { S.released = Math.max(S.released, d.i + 1); rollDie(d.i, d.s, 0.06 + k * 0.012); });
   if (m.done) pendingSettle = m;
 }
 function showResult(m) {
   const r = m.result, cnt = m.counts;
   S.phase = 'show'; pulling = false;
   SND.reveal();
-  $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].short}</span></div>`).join('');
+  $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
   retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
   peds.forEach((t, i) => { if (cnt[i]) { t.classList.add('win'); $('#badge' + i).textContent = '×' + cnt[i]; } else t.classList.add('dim'); });
   S.balance = m.balance; S.mine = toObj(m.bets);
   const win = m.myWin, bet = m.myBet, pop = $('#resultPop');
   if (win > 0) { renderBalance(true); pop.className = 'result-pop win'; pop.innerHTML = `+${fmt(win)}`; SND.win(win - bet >= bet * 2 || win >= 10000); }
-  else { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未中奖'; SND.lose(); }
+  else if (bet > 0) { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未中奖'; SND.lose(); }
+  else { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未下注'; }
   retrigger(pop, 'go');
-  S.lastBets = { ...S.mine }; localStorage.setItem('yxx_last', JSON.stringify(S.lastBets));
+  if (bet > 0) { S.lastBets = { ...S.mine }; localStorage.setItem('yxx_last', JSON.stringify(S.lastBets)); }
   S.history.unshift(r); S.rounds = (S.rounds || 0) + 1;
   clearTimeout(resetT); resetT = setTimeout(resetRound, 5200);
 }
@@ -576,8 +661,9 @@ function resetRound() {
   S.phase = 'bet'; S.released = 0; S.mine = {}; pulling = false; pendingSettle = null;
   peds.forEach((t) => t.classList.remove('win', 'dim')); board.classList.remove('locked');
   $('#win3d').classList.remove('go'); $('#win3d').innerHTML = ''; $('#ring').classList.remove('hot'); $('#resultPop').classList.remove('go');
-  D.forEach((d) => { d.state = 'held'; d.yaw = 16 + Math.random() * 10; place(d); retrigger(d.el, 'back'); });
-  lowerBar(); setRound(S.round + 1); renderAll(); SND.start();
+  randomFaces(); raisePlank();
+  D.forEach((d) => { d.state = 'held'; place(d); retrigger(d.el, 'back'); });
+  setRound(S.round + 1); renderAll(); SND.start(); startCountdown();
 }
 
 // ================= WebSocket =================
@@ -593,7 +679,8 @@ function onMsg(m) {
         S.released = m.released || 0;
         S.phase = S.released ? 'drop' : 'bet'; board.classList.toggle('locked', !!S.released);
         D.forEach((d, i) => { if (i < S.released) landInstant(i, m.landed[i]); else { d.state = 'held'; place(d); } });
-        G.lift = 0; drawRope();
+        drawRope();
+        if (S.phase === 'bet' && !cdTimer && !pulling) startCountdown();
       }
       renderAll(); armHint(); break;
     case 'betok':
@@ -610,7 +697,7 @@ function onMsg(m) {
       renderAll(); renderBalance(true); SND.clear(); toast('已取消下注，退还 ' + fmt(m.refund)); armHint(); break;
     case 'cancelfail': toast(m.error); break;
     case 'drop': onDrop(m); break;
-    case 'pullfail': pulling = false; toast(m.error); armHint(); break;
+    case 'pullfail': pulling = false; toast(m.error); armHint(); if (S.phase === 'bet') resumeCountdown(); break;
   }
 }
 let retry = 0;

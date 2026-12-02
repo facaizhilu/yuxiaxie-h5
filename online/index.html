@@ -78,17 +78,23 @@
       <button id="lobbyMusic" class="music-btn cyan" aria-label="音乐"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></button>
     </header>
 
-    <section class="stage" id="stage">
-      <div class="slope"><i class="back-lip"></i><i class="rail l"><i class="gold"></i></i><i class="rail r"><i class="gold"></i></i></div>
-      <i class="post tl"></i><i class="post tr"></i><i class="post jl"></i><i class="post jr"></i><i class="post fl"></i><i class="post fr"></i>
-      <div class="seam"></div>
-      <div class="flat"><i class="felt"></i><i class="spot"></i><i class="reflect"></i><i class="ring" id="ring"></i></div>
-      <div class="bar" id="bar"><i class="knot"></i></div>
+    <section class="stage gf" id="stage">
+      <div class="gf-fly" aria-hidden="true">
+        <img class="gfa ga1" src="/o/img/m-peacock.webp?v=__V__" alt=""><img class="gfa ga2" src="/o/img/m-tiger.webp?v=__V__" alt="">
+        <img class="gfa ga3" src="/o/img/m-pegasus.webp?v=__V__" alt=""><img class="gfa ga4" src="/o/img/m-rabbit.webp?v=__V__" alt="">
+        <img class="gfa ga5" src="/o/img/m-carp.webp?v=__V__" alt=""><img class="gfa ga6" src="/o/img/m-elephant.webp?v=__V__" alt="">
+      </div>
+      <i class="gf-post l"></i><i class="gf-post r"></i>
+      <div class="tray" id="ring"></div>
+      <div class="bar" id="bar"><i class="hinge l"></i><i class="hinge r"></i></div>
+      <div class="plank-wrap"><div class="plank" id="plank"><i class="pt"></i><i class="pf"></i></div></div>
       <div id="dice"></div>
       <div id="fx"></div>
       <div class="win3d" id="win3d"></div>
       <div class="rope" id="rope"><i class="rope-line"></i><div class="handle" id="handle"><i></i></div></div>
       <svg class="arrow" id="pullHint" viewBox="0 0 36 36"><path d="M18 4v20" /><path d="M8 18 L18 30 L28 18" /></svg>
+      <div class="cdbox" id="cdBox" hidden><b id="cdNum">30</b><span>下注后可提前拉绳</span></div>
+      <div class="cd-big" id="cdBig"></div>
       <div class="result-pop" id="resultPop"></div>
     </section>
 
