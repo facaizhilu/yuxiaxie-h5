@@ -859,32 +859,22 @@ function showResult(m) {
   const ov = $('#resultOverlay'), pop = $('#resultPop'), bao = $('#bao');
   let resetMs = 5200;
   if (kind && sideWin > 0) {
-    // 情形 1：玩家赢了两连 / 三连 → 大特写，金额连续跳动累加到完整赢得金额
+    // 仅当玩家赢了两连 / 三连才出特写（金额连跳）；其它情况一律不弹特写
     if (ov) ov.hidden = true;
+    if (bao) bao.hidden = true;
+    if (pop) { pop.className = 'result-pop'; pop.innerHTML = ''; }
     showBigWin(kind, fi, win, m);
     SND.feature(kind); SND.win(true);
     payoutAnim(snap, cnt, prevBal, m.balance, win, true);
     resetMs = 7600;
-  } else if (kind) {
-    // 情形 2：开出了两连 / 豹子但玩家没中这类注 → 只显示普通的 两连 / 豹子 特写，无金额
-    if (ov) { ov.hidden = false; ov.classList.add('feature'); }
-    $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
-    retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
-    bao.hidden = false; bao.querySelector('i').textContent = kind === 'triple' ? '三连' : '同图两只'; bao.querySelector('b').textContent = kind === 'triple' ? '豹子' : '两连'; bao.querySelector('em').textContent = '×' + (kind === 'triple' ? TRIPLE_MUL : PAIR_MUL);
-    pop.className = 'result-pop'; pop.innerHTML = '';
-    if (!win) renderBalance();
-    SND.feature(kind);
-    payoutAnim(snap, cnt, prevBal, m.balance, win, true);
-    resetMs = 5600;
   } else {
-    // 普通结果：居中奖章
-    if (ov) ov.hidden = false;
-    $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
-    retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
-    if (win > 0) { pop.className = 'result-pop win'; pop.innerHTML = `+${fmt(win)}`; SND.win(win - bet >= bet * 2 || win >= 10000); }
-    else if (bet > 0) { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未中奖'; SND.lose(); }
-    else { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未下注'; }
-    retrigger(pop, 'go');
+    // 普通中奖、开出两连/三连但未中侧注、未中奖、未下注：不弹特写，只正常加分
+    if (ov) { ov.hidden = true; ov.classList.remove('feature'); }
+    if (bao) bao.hidden = true;
+    if (pop) { pop.className = 'result-pop'; pop.innerHTML = ''; }
+    if (win > 0) SND.win(win - bet >= bet * 2 || win >= 10000);
+    else if (bet > 0) { renderBalance(); SND.lose(); }
+    else renderBalance();
     payoutAnim(snap, cnt, prevBal, m.balance, win, false);
   }
   if (bet > 0) { S.lastBets = { ...S.mine }; localStorage.setItem('yxx_last', JSON.stringify(S.lastBets)); }
