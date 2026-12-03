@@ -405,24 +405,21 @@ function popPayout(cell, amount, kind) {
     { transform: 'translate(-50%,-92px) scale(.9)', opacity: 0 }
   ], { duration: 1450, easing: 'cubic-bezier(.2,.7,.2,1)' }).onfinish = () => el.remove();
 }
+let winToastT = 0;
 function showWinToast(amount) {
   if (!(amount > 0)) return;
-  document.querySelectorAll('.win-toast').forEach((el) => el.remove());
-  const el = document.createElement('div');
-  el.className = 'win-toast';
+  const el = $('#winToast');
+  if (!el) return;
+  clearTimeout(winToastT);
+  el.hidden = false;
+  el.className = 'win-toast on';
   el.textContent = '+0';
-  const bal = document.querySelector('#lobby .bal') || $('#balance');
-  const b = bal ? bal.getBoundingClientRect() : { left: innerWidth * 0.5, width: 0, bottom: 80 };
-  el.style.left = (b.left + b.width / 2) + 'px';
-  el.style.top = (b.bottom + 8) + 'px';
-  document.body.appendChild(el);
-  rollNum(el, 0, amount, 520, '+');
-  el.animate([
-    { transform: 'translate(-50%,0) scale(.7)', opacity: 0 },
-    { transform: 'translate(-50%,0) scale(1.08)', opacity: 1, offset: 0.14 },
-    { transform: 'translate(-50%,-6px) scale(1)', opacity: 1, offset: 0.72 },
-    { transform: 'translate(-50%,-14px) scale(.96)', opacity: 0 }
-  ], { duration: 1800, easing: 'cubic-bezier(.2,.7,.2,1)' }).onfinish = () => el.remove();
+  rollNum(el, 0, amount, 800, '+');   // 一秒内加完
+  winToastT = setTimeout(() => {
+    el.textContent = '+' + fmt(amount);
+    el.classList.add('out');
+    winToastT = setTimeout(() => { el.hidden = true; el.className = 'win-toast'; }, 400);
+  }, 1600);   // 加完后短暂停留再淡出
 }
 function chipColor(v) {
   for (let c = CHIPS.length - 1; c >= 0; c--) if (v >= CHIPS[c].v) return CHIPS[c].c;
@@ -1058,7 +1055,8 @@ function resetRound(nextRound) {
   S.phase = 'bet'; S.released = 0; S.mine = {}; S.minePair = {}; S.mineTriple = {}; pulling = false; pendingSettle = null;
   canceling = false; S._cancelSent = false; outbox.length = 0; autoPullTok++; autoPulling = false;
   cancelAnimationFrame(ropeRaf); ropeRaf = 0; G.drag = 0; drawRope();
-  document.querySelectorAll('.pay-float, .fly-chip, .win-toast').forEach((el) => el.remove()); flyN = 0;
+  document.querySelectorAll('.pay-float, .fly-chip').forEach((n) => n.remove()); flyN = 0;
+  clearTimeout(winToastT); const wt = $('#winToast'); if (wt) { wt.hidden = true; wt.className = 'win-toast'; }
   peds.forEach((t) => { t.classList.remove('win', 'dim'); t.querySelectorAll('.spot.hit').forEach((x) => x.classList.remove('hit')); }); board.classList.remove('locked');
   stageEl.classList.remove('showing');
   const ov = $('#resultOverlay'); if (ov) { ov.hidden = true; ov.classList.remove('feature'); }

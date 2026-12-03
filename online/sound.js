@@ -51,113 +51,133 @@ window.SND = (function () {
     a.addEventListener('loadeddata', retry);
   });
 
+  let fadeTok = 0;
   function volFor(name) { return muted ? 0 : (name === 'login' ? 0.6 : 0.34) * duckLevel; }
   function currentEl() { return (want && bgmEl[want.name]) || bgmEl.login; }
-  function applyVol() { Object.keys(bgmEl).forEach((n) => { bgmEl[n].volume = (want && want.name === n) ? volFor(n) : 0; }); }
-  function kickEl(a, vol) {
+  function stopEl(a) {
     if (!a) return;
-    try { a.muted = false; a.volume = vol; } catch (_) {}
+    try { a.pause(); a.volume = 0; } catch (_) {}
+  }
+  function stopOthers(keep) {
+    Object.keys(bgmEl).forEach((n) => { if (n !== keep) stopEl(bgmEl[n]); });
+    // 不再用 WebAudio 缓冲轨道播 BGM，避免与 <audio> 叠在一起产生相位杂音
+    if (track) {
+      const old = track; track = null;
+      if (ctx && old.g) {
+        try { old.g.gain.cancelScheduledValues(ctx.currentTime); old.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04); } catch (_) {}
+        setTimeout(() => { try { old.src.stop(); } catch (_) {} }, 200);
+      }
+    }
+  }
+  function applyVol() {
+    const cur = want && want.name;
+    Object.keys(bgmEl).forEach((n) => {
+      try { bgmEl[n].volume = (n === cur) ? volFor(n) : 0; } catch (_) {}
+    });
+  }
+  function kickEl(a, vol) {
+    if (!a || muted) return;
+    try { a.muted = false; a.volume = Math.max(0, Math.min(1, vol)); } catch (_) {}
     const p = a.play();
     if (p && p.catch) p.catch(() => {});
   }
-  function elementPlaying() { const a = currentEl(); return !!(a && !a.paused && !a.ended); }
-  function isPlaying() { return elementPlaying() || (!!ctx && ctx.state === 'running' && !!track); }
-
-  // Prime every BGM element during a gesture so later track switches need no second unlock.
-  function primeAll() {
-    Object.keys(bgmEl).forEach((n) => {
-      const a = bgmEl[n];
-      if (want && want.name === n && !muted) { kickEl(a, volFor(n)); return; }
-      const prev = a.volume;
-      a.volume = 0;
-      const p = a.play();
-      if (p && p.then) p.then(() => { try { a.pause(); a.currentTime = 0; } catch (_) {} a.volume = prev; }).catch(() => {});
-      else { try { a.pause(); } catch (_) {} a.volume = prev; }
-    });
-  }
+  function elementPlaying() { const a = currentEl(); return !!(a && !a.paused && !a.ended && a.volume > 0.01); }
+  function isPlaying() { return elementPlaying(); }
 
   function unlock() {
     init();
     if (ctx) {
       const p = ctx.resume();
-      if (p && p.then) p.then(() => { unlocked = ctx.state === 'running'; if (unlocked && !elementPlaying() && want) startTrack(); }).catch(() => {});
+      if (p && p.then) p.then(() => { unlocked = ctx.state === 'running'; }).catch(() => {});
       if (ctx.state === 'running') unlocked = true;
     }
     if (!want) want = { name: 'login', vol: 0.6 };
-    primeAll();
+    stopOthers(want.name);
     if (!muted) kickEl(currentEl(), volFor(want.name));
     if (elementPlaying() || (ctx && ctx.state === 'running')) unlocked = true;
     return isPlaying();
   }
   function tryResume() {
-    const ok = unlock();
-    return Promise.resolve(ok);
+    if (document.hidden) return Promise.resolve(false);
+    unlock();
+    return Promise.resolve(isPlaying());
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (ctx) ctx.suspend(); return; }
-    if (unlocked && !muted) { if (ctx) ctx.resume(); kickEl(currentEl(), volFor(want ? want.name : 'login')); }
+    if (document.hidden) {
+      if (ctx) try { ctx.suspend(); } catch (_) {}
+      // 停在后台的当前曲，回来再按 want 续播，避免两首一起出声
+      return;
+    }
+    if (unlocked && !muted) {
+      if (ctx) try { ctx.resume(); } catch (_) {}
+      if (want) { stopOthers(want.name); kickEl(currentEl(), volFor(want.name)); }
+    }
   });
 
-  const GESTURES = ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'];
-  const onGesture = () => { if (!muted && !isPlaying()) unlock(); };
+  const GESTURES = ['touchstart', 'pointerdown', 'click', 'keydown'];
+  const onGesture = () => { if (!muted && !elementPlaying()) unlock(); };
   GESTURES.forEach((ev) => {
     document.addEventListener(ev, onGesture, { capture: true, passive: true });
-    window.addEventListener(ev, onGesture, { capture: true, passive: true });
   });
-  // Page-load autoplay attempt (may succeed on Android/Chrome with media engagement).
-  setTimeout(() => { if (!muted) unlock(); }, 0);
+  // 不在脚本加载时强行 unlock，以免未授权自动播放失败后又与手势叠播
 
-  function startTrack() {
-    if (elementPlaying()) return;
-    if (!ctx || !want || !bufs[want.name]) return;
-    if (track && track.name === want.name) return;
-    const now = ctx.currentTime;
-    if (track) { const old = track; old.g.gain.setTargetAtTime(0.0001, now, 0.4); setTimeout(() => { try { old.src.stop(); } catch (_) {} }, 2500); }
-    const src = ctx.createBufferSource(); src.buffer = bufs[want.name]; src.loop = true;
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(want.vol, now + 1.6);
-    src.connect(g); g.connect(musicBus); src.start();
-    track = { name: want.name, src, g };
-  }
+  function startTrack() { /* BGM 只走 <audio> 元素，避免与缓冲源叠播 */ }
   function play(n, o = {}) {
     if (!ctx || !bufs[n] || ctx.state !== 'running') return;
-    const s = ctx.createBufferSource(); s.buffer = bufs[n]; s.playbackRate.value = o.rate || 1;
-    const g = ctx.createGain(); g.gain.value = o.v == null ? 1 : o.v; s.connect(g);
+    const t = ctx.currentTime + (o.at || 0), rate = o.rate || 1, v = o.v == null ? 1 : o.v;
+    const s = ctx.createBufferSource(); s.buffer = bufs[n]; s.playbackRate.value = rate;
+    const g = ctx.createGain();
+    const dur = Math.max(0.04, (bufs[n].duration - (o.offset || 0)) / rate);
+    const att = 0.008, rel = Math.min(0.04, Math.max(0.01, dur * 0.1));
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(v, t + att);
+    g.gain.setValueAtTime(v, t + Math.max(att, dur - rel));
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    s.connect(g);
     if (o.pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = o.pan; g.connect(p); p.connect(sfx); } else g.connect(sfx);
-    s.start(ctx.currentTime + (o.at || 0), o.offset || 0);
+    s.start(t, o.offset || 0);
   }
   const duck = (l, tc = 0.2) => { duckLevel = l; if (duckG && ctx) duckG.gain.setTargetAtTime(l, ctx.currentTime, tc); applyVol(); };
 
   return {
     init, tryResume, unlock,
     get muted() { return muted; }, get running() { return isPlaying(); },
+    get debug() { return { want: want && want.name, tracks: Object.keys(bgmEl).map((n) => ({ n, paused: !!bgmEl[n].paused, vol: Math.round((bgmEl[n].volume || 0) * 1000) / 1000 })) }; },
     get el() { return currentEl(); }, get ctx() { return ctx; },
     onState(fn) { onState = fn; },
     music(name) {
+      if (!bgmEl[name]) return;
       const prev = want && want.name;
+      if (prev === name && elementPlaying() && !muted) { applyVol(); return; }   // 同曲不重开
       want = { name, vol: name === 'login' ? 0.6 : 0.34 };
-      init(); dec(name);
-      const next = bgmEl[name], old = prev && prev !== name ? bgmEl[prev] : null;
-      applyVol();
-      if (!muted) kickEl(next, 0);
-      if (old && next && old !== next) {
-        const from = old.volume, to = volFor(name), t0 = performance.now();
-        (function fade() {
-          const k = Math.min(1, (performance.now() - t0) / 700);
-          try { next.volume = to * k; if (old) old.volume = from * (1 - k); } catch (_) {}
-          if (k < 1) requestAnimationFrame(fade);
-          else if (old) { try { old.pause(); old.currentTime = 0; } catch (_) {} }
-        })();
-      } else applyVol();
-      // Buffer-source BGM only as fallback if the element is not playing after unlock
-      if (unlocked && !elementPlaying()) startTrack();
+      init();
+      const next = bgmEl[name], old = (prev && prev !== name) ? bgmEl[prev] : null;
+      const tok = ++fadeTok;
+      if (muted) { stopOthers(null); return; }
+      if (!old) {
+        stopOthers(name);
+        kickEl(next, volFor(name));
+        return;
+      }
+      // 先把下一首从 0 淡入，同时把上一首淡出；结束后停掉上一首，保证不同时播放
+      try { next.volume = 0; } catch (_) {}
+      kickEl(next, 0);
+      const from = old.volume || volFor(prev), to = volFor(name), t0 = performance.now();
+      (function fade() {
+        if (tok !== fadeTok) return;
+        const k = Math.min(1, (performance.now() - t0) / 550);
+        try { next.volume = to * k; old.volume = from * (1 - k); } catch (_) {}
+        if (k < 1) requestAnimationFrame(fade);
+        else { stopEl(old); try { old.currentTime = 0; } catch (_) {} }
+      })();
     },
     toggle() {
       muted = !muted; localStorage.setItem('yxx_mute', muted ? '1' : '0');
       if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : 0.95, ctx.currentTime, 0.06);
       applyVol();
       if (!muted) unlock();
-      else { try { currentEl().pause(); } catch (_) {} }
+      else { stopOthers(null); try { currentEl().pause(); } catch (_) {} }
       return muted;
     },
     phase(p) { if (ctx) duck({ bet: 1, lock: 0.35, roll: 0.22, show: 0.32 }[p] || 1, p === 'bet' ? 1 : 0.12); },
@@ -198,7 +218,10 @@ window.SND = (function () {
         for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.2);
         const src = ctx.createBufferSource(); src.buffer = buf;
         const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp;
-        const g = ctx.createGain(); g.gain.value = vol; src.connect(f); f.connect(g); g.connect(sfx); src.start(t0 + at);
+        const g = ctx.createGain(); const tn = t0 + at;
+        g.gain.setValueAtTime(0.0001, tn); g.gain.linearRampToValueAtTime(vol, tn + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, tn + dur);
+        src.connect(f); f.connect(g); g.connect(sfx); src.start(tn);
       };
       if (kind === 'pair') {
         bell(1046.5, 0, 0.34, 1.1); bell(1318.5, 0.16, 0.26, 1.0);
@@ -207,7 +230,7 @@ window.SND = (function () {
       }
       // 三连：低音鼓点 + 上行音阶 + 镲声 + 和弦 + 金币雨
       const boom = ctx.createOscillator(); boom.type = 'sine'; boom.frequency.setValueAtTime(120, t0); boom.frequency.exponentialRampToValueAtTime(42, t0 + 0.5);
-      const bg = ctx.createGain(); bg.gain.setValueAtTime(0.9, t0); bg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.7);
+      const bg = ctx.createGain(); bg.gain.setValueAtTime(0.0001, t0); bg.gain.linearRampToValueAtTime(0.9, t0 + 0.01); bg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.7);
       boom.connect(bg); bg.connect(sfx); boom.start(t0); boom.stop(t0 + 0.75);
       noise(0, 1.3, 5200, 0.22);
       [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, j) => bell(f, 0.1 + j * 0.085, 0.3, 0.9));
@@ -265,11 +288,14 @@ window.SND = (function () {
       const src = ctx.createBufferSource(); src.buffer = buf;
       const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
       bp.frequency.setValueAtTime(820, now); bp.frequency.exponentialRampToValueAtTime(160, now + dur);
-      const g = ctx.createGain(); g.gain.value = 0.85;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(0.85, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       src.connect(bp); bp.connect(g); g.connect(sfx); src.start(now);
       // 低沉纤维摩擦
       const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(140, now); o.frequency.exponentialRampToValueAtTime(55, now + 0.35);
-      const og = ctx.createGain(); og.gain.setValueAtTime(0.18, now); og.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      const og = ctx.createGain(); og.gain.setValueAtTime(0.0001, now); og.gain.linearRampToValueAtTime(0.18, now + 0.016);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
       o.connect(og); og.connect(sfx); o.start(now); o.stop(now + 0.4);
     },
     plankThunk() {
@@ -280,7 +306,7 @@ window.SND = (function () {
       const hit = (at, f, v, typ, dec) => {
         const o = ctx.createOscillator(); o.type = typ; o.frequency.setValueAtTime(f, now + at);
         o.frequency.exponentialRampToValueAtTime(Math.max(30, f * 0.45), now + at + dec);
-        const g = ctx.createGain(); g.gain.setValueAtTime(v, now + at); g.gain.exponentialRampToValueAtTime(0.001, now + at + dec);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, now + at); g.gain.linearRampToValueAtTime(v, now + at + 0.008); g.gain.exponentialRampToValueAtTime(0.001, now + at + dec);
         o.connect(g); g.connect(sfx); o.start(now + at); o.stop(now + at + dec + 0.02);
       };
       hit(0, 110, 0.95, 'triangle', 0.22);
