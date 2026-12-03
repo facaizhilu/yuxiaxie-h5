@@ -282,7 +282,7 @@ $('#switchUser').addEventListener('click', () => logout());
 // ================= 大厅构建 =================
 // 每格：左上「两连」牌（2 只小动物 ×10）、右上「三连」牌（3 只小动物 ×20）、中间主图案、底部金币堆 + 金额。三处都是独立点按目标。
 const board = $('#board');
-const spotRow = (i, n, mul) => `<span class="spot-row">${`<img class="si" src="${ICON(i)}" alt="">`.repeat(n)}<em class="mul">×${mul}</em></span><span class="spot-meta"></span>`;
+const spotRow = (i, n, mul) => `<span class="spot-row">${`<img class="si" src="${ICON(i)}" alt="">`.repeat(n)}</span><span class="spot-under"><em class="mul">×${mul}</em></span>`;
 board.innerHTML = SYMS.map((s, i) => `
   <div class="ped" data-i="${i}">
     <button class="spot pair" type="button" data-k="pair" aria-label="${s.short}两连，${PAIR_MUL}倍">${spotRow(i, 2, PAIR_MUL)}</button>
@@ -306,7 +306,11 @@ function renderCell(i) {
   ['pair', 'triple'].forEach((k) => {
     const mi = S[sideMap[k][0]][i] || 0, po = S[sideMap[k][1]][i] || 0, t = mi + po, sp = ped.querySelector('.spot.' + k);
     sp.classList.toggle('on', !!t); sp.classList.toggle('mine', !!mi);
-    sp.querySelector('.spot-meta').innerHTML = t ? `<span class="piles">${pilesHTML(t, 'side')}</span><span class="spot-amt">${fmt(t)}</span>` : '';
+    const under = sp.querySelector('.spot-under');
+    const mul = under.querySelector('.mul');
+    under.innerHTML = '';
+    under.appendChild(mul);
+    if (t) under.insertAdjacentHTML('beforeend', `<span class="piles">${pilesHTML(t, 'side')}</span><span class="spot-amt">${fmt(t)}</span>`);
     any = any || t;
   });
   ped.classList.toggle('has', !!any);
@@ -583,43 +587,64 @@ function flipPlank() {
 }
 function raisePlank() { animPlank(PLANK_DOWN, PLANK_UP, 420, (k) => 1 - Math.pow(1 - k, 3)); }
 
-// 骰子运动：自由落体（加速）→ 落入托盘 → 弹跳三次逐渐减弱并滚动 → 停稳（结果面朝上）
+// 骰子运动：下落与弹跳时已朝最终朝向翻滚；落地后沿棱翻滚（转动与平移耦合，摩擦减速），
+// 最后一翻停在结果面。落地后绝不原地自旋，也不在停稳后再纠正朝向。
 const BOUNCE = 0.36, NB = 3;
 function plan(d) {
   const h = Math.max(40, d.ly - G.holdY), tFall = 0.52 + (Math.random() - 0.5) * 0.04, g = 2 * h / (tFall * tFall);
   let v = g * tFall * BOUNCE; const segs = [];
   let t = tFall;
   for (let k = 0; k < NB; k++) { const dur = 2 * v / g; segs.push({ t0: t, dur, v }); t += dur; v *= BOUNCE; }
-  const tSettle = 0.42 + Math.random() * 0.1;   // 落地后再翻约半圈，减速停稳
-  return { g, tFall, segs, tStop: t, T: t + tSettle };
+  const remDeg = d.tumbles * 90 - (d.edgeLead || 0);
+  const tTumble = 0.30 + d.tumbles * 0.14 + Math.random() * 0.04;   // N=1 约 0.44s，N=2 约 0.58s，匀减速至静止
+  return { g, tFall, segs, tStop: t, tTumble, remDeg, T: t + tTumble };
 }
-function rotEase(d, t) {   // 弹跳阶段完成大部分旋转，落地后再翻 180° 并减速
-  const P = d.plan, eStop = (d.spin - 180) / d.spin;
-  if (t >= P.T) return 1;
-  if (t <= P.tStop) return eStop * (1 - Math.pow(1 - t / P.tStop, 1.8));
-  const u = (t - P.tStop) / (P.T - P.tStop);
-  return eStop + (1 - eStop) * (1 - Math.pow(1 - u, 2.5));
+function airE(t, tStop) {
+  const u = Math.min(1, Math.max(0, t / tStop));
+  return 1 - Math.pow(1 - u, 1.15);   // 落地时仍有角速度，接入沿棱翻滚，不先刹停
+}
+function tumbleDeg(d, u) {
+  // 匀减速：θ(u) = rem · (2u − u²)，u=1 时 ω=0
+  const P = d.plan;
+  return (d.edgeLead || 0) + P.remDeg * (2 * u - u * u);
 }
 function motion(d, t) {
   const P = d.plan;
-  let y, seg = 0, xs;
-  if (t < P.tFall) { y = G.holdY + 0.5 * P.g * t * t; xs = 0.55 * (t / P.tFall); }
-  else {
-    y = d.ly; seg = 1;
-    for (let k = 0; k < P.segs.length; k++) {
-      const s = P.segs[k];
-      if (t >= s.t0) seg = k + 1;
-      if (t >= s.t0 && t < s.t0 + s.dur) { const u = t - s.t0; y = d.ly - (s.v * u - 0.5 * P.g * u * u); }
+  const size = G.ds * 1.16;
+  let y, seg = 0, x, sc, q;
+  if (t < P.tStop) {
+    if (t < P.tFall) { y = G.holdY + 0.5 * P.g * t * t; }
+    else {
+      y = d.ly; seg = 1;
+      for (let k = 0; k < P.segs.length; k++) {
+        const s = P.segs[k];
+        if (t >= s.t0) seg = k + 1;
+        if (t >= s.t0 && t < s.t0 + s.dur) { const u = t - s.t0; y = d.ly - (s.v * u - 0.5 * P.g * u * u); }
+      }
     }
-    if (t >= P.tStop) seg = NB + 1;
-    if (t >= P.T) seg = NB + 2;
-    xs = 0.55 + 0.45 * (1 - Math.pow(1 - Math.min(1, (t - P.tFall) / Math.max(0.01, P.tStop - P.tFall)), 2));
+    const xs = t < P.tFall
+      ? 0.55 * (t / P.tFall)
+      : 0.55 + 0.45 * (1 - Math.pow(1 - Math.min(1, (t - P.tFall) / Math.max(0.01, P.tStop - P.tFall)), 2));
+    x = G.hx[d.i] + (d.lx - G.hx[d.i]) * xs;
+    sc = 1 + 0.16 * Math.min(1, t / P.tFall);
+    const e = airE(t, P.tStop);
+    q = qm(qa(d.tAxis[0], d.tAxis[1], d.tAxis[2], d.edgeLead * e),
+           qm(slerp(d.q0, d.qPre, e), qa(d.sax[0], d.sax[1], d.sax[2], d.spin * e)));
+  } else {
+    const u = Math.min(1, (t - P.tStop) / P.tTumble);
+    const deg = t >= P.T ? d.tumbles * 90 : tumbleDeg(d, u);
+    const k = Math.min(d.tumbles - 1, Math.floor((deg + 1e-9) / 90));
+    const phi = (deg - k * 90) * Math.PI / 180;
+    const lift = (size / 2) * (Math.sin(phi) + Math.cos(phi) - 1);
+    const faces = k + (1 - Math.cos(phi) + Math.sin(phi)) / 2;
+    x = d.lx + d.tAxis[2] * size * 0.15 * (faces - d.tumbles);
+    y = d.ly - lift;
+    q = qm(qa(d.tAxis[0], d.tAxis[1], d.tAxis[2], deg), d.qPre);
+    sc = 1.16;
+    seg = NB + 1 + k;
+    if (t >= P.T) { seg = NB + 1 + d.tumbles; x = d.lx; y = d.ly; q = d.q1; }
   }
-  const x = G.hx[d.i] + (d.lx - G.hx[d.i]) * xs;
-  const e = rotEase(d, t);
-  const sc = 1 + 0.16 * Math.min(1, t / P.tFall);
-  const q = qm(slerp(d.q0, d.q1, e), qa(d.sax[0], d.sax[1], d.sax[2], d.spin * e));
-  return { tr: tq(x, y, sc, q), seg, x, y };
+  return { tr: tq(x, y, sc, q), seg, x, y, q };
 }
 // 托盘内随机落点：按旋转后的实际占位保证间距 ≥ 0.3 倍骰宽，不贴齐、不相交
 function placeLandings() {
@@ -643,6 +668,7 @@ function loop() {
     d.ghosts.forEach((g, k) => { const lag = 0.035 * (k + 1), mg = motion(d, t - lag); apply(g, mg.tr); g.style.opacity = t > d.plan.tFall || t < lag ? 0 : (k ? 0.14 : 0.28); });
     if (m.seg > d.seg) {
       if (m.seg >= 1 && m.seg <= NB) { const st = [1, 0.5, 0.25][m.seg - 1]; SND.bounce(st, (m.x / G.W - 0.5) * 1.4); impact(m.x, m.y + G.ds * 0.5, st); if (m.seg === 1 && navigator.vibrate) navigator.vibrate(15); }
+      else if (m.seg > NB && m.seg <= NB + d.tumbles) { SND.bounce(0.28, (m.x / G.W - 0.5) * 1.2); }
       d.seg = m.seg;
     }
     if (t >= d.plan.T) { d.state = 'landed'; place(d); dieDone(); }
@@ -665,9 +691,16 @@ function rollDie(i, sym, delay) {
   const lx = d.lx, ly = d.ly;
   Object.assign(d, { state: 'roll', seg: 0, t0: performance.now() / 1000 + delay, sym, startFace: start,
     lx, ly, yawF: d.yawP != null ? d.yawP : sg * (8 + Math.random() * 18) });
-  d.q0 = qOf(0, -90, 0, start); d.q1 = qOf(d.yawF, 0, 0, d.face);   // 停稳：只绕竖直轴偏转，结果面朝上、底面平贴
-  const ay = (Math.random() - 0.5) * 0.6, az = (Math.random() - 0.5) * 0.8, n = Math.hypot(1, ay, az);
-  d.sax = [1 / n, ay / n, az / n]; d.spin = 720 * (Math.random() < 0.3 ? 2 : 1) + 180;
+  d.q0 = qOf(0, -90, 0, start); d.q1 = qOf(d.yawF, 0, 0, d.face);   // 停稳：结果面朝上、底面平贴，仅保留落地偏转角
+  // 落地后沿棱翻 1～2 个面；轴向以朝向镜头的 X 为主（可略带左右），避免绕竖直轴原地自转
+  const N = Math.random() < 0.32 ? 2 : 1;
+  const side = (Math.random() - 0.5) * 0.35, tn = Math.hypot(1, 0, side);
+  d.tumbles = N; d.tAxis = [1 / tn, 0, side / tn];
+  d.edgeLead = 10 + Math.random() * 10;   // 最后一跳接触时已在棱上，接着翻过去
+  d.qPre = qm(qa(d.tAxis[0], d.tAxis[1], d.tAxis[2], -N * 90), d.q1);
+  const ay = (Math.random() - 0.5) * 0.35, az = 0.35 + Math.random() * 0.5, n = Math.hypot(1, ay, az);
+  d.sax = [1 / n, ay / n, az / n];
+  d.spin = 360 * (2 + (Math.random() < 0.35 ? 1 : 0));   // 整数圈，落到 qPre 时不剩纠正角
   d.plan = plan(d);
   setTimeout(() => SND.rollDie((G.hx[i] / G.W - 0.5) * 1.2), delay * 1000);
   if (!rafOn) { rafOn = true; requestAnimationFrame(loop); }
@@ -984,4 +1017,5 @@ function logout() {
   }
 })();
 window.__yxx = S;
+window.__D = D;   // 调试 / 自动化测试用
 window.__onMsg = onMsg;   // 调试 / 自动化测试用
