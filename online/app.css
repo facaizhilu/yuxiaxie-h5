@@ -677,3 +677,458 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
 .result-overlay .result-pop.go{animation:pop 4.6s ease-out forwards}
 .result-overlay .result-pop.win{color:#fff1c4;text-shadow:0 0 18px #f3c66a,0 2px 0 #6a4300,0 2px 8px rgba(0,0,0,.8)}
 .result-overlay .result-pop.lose{color:#f0dcb0;font-size:26px;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+
+/* ===== 实装：mock-87/88/89/90 暗色壁画押注板 · 两连三连 · 金币堆 · 中奖特写 ===== */
+.die .f{
+  background-size:100% 100% !important;
+  background-position:center !important;
+  background-repeat:no-repeat !important;
+}
+#lobby .bottom{background:linear-gradient(180deg,#140c08,#0c0704)}
+
+#board{
+  position:relative;
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  grid-template-rows:repeat(2,1fr);
+  gap:3px;
+  padding:9px 7px 8px;
+  transform:none !important;
+  perspective:none !important;
+  border-radius:0;
+  box-sizing:border-box;
+  border:0;
+  background:
+    radial-gradient(ellipse at 50% 42%, transparent 38%, rgba(0,0,0,.5) 100%),
+    linear-gradient(180deg, rgba(70,48,22,.35), transparent 16%, transparent 78%, rgba(0,0,0,.55)),
+    url(/o/img/gf-wood.webp) center/200px auto,
+    #1a1008;
+  box-shadow:
+    inset 0 0 0 1px #1a0e08,
+    inset 0 0 0 3px #3a2814,
+    inset 0 0 0 4px #6a4e28,
+    inset 0 0 0 5px #4a3418,
+    inset 0 0 0 8px #24140c,
+    inset 0 0 36px rgba(0,0,0,.4),
+    0 6px 16px rgba(0,0,0,.7);
+  overflow:hidden;
+}
+#board::before{
+  content:"";
+  position:absolute; inset:0;
+  background:url(/o/img/grain-overlay.webp) center/160px auto;
+  opacity:.28; mix-blend-mode:multiply; pointer-events:none; z-index:1;
+}
+#board::after{
+  content:"";
+  position:absolute; inset:0;
+  background:radial-gradient(ellipse at 50% 46%, transparent 58%, rgba(6,3,0,.3) 100%);
+  pointer-events:none; z-index:1;
+}
+
+#board .ped{
+  --spotH:42px;
+  --footH:33px;
+  position:relative;
+  z-index:2;
+  margin:0; padding:0;
+  transform:none !important;
+  filter:none !important;
+  border-radius:1px;
+  overflow:hidden;
+  background:
+    url(/o/img/grain.webp) center/120px auto,
+    radial-gradient(ellipse at 50% 42%, rgba(210,176,120,.35), transparent 72%),
+    linear-gradient(180deg, #b08c58 0%, #8f6e40 58%, #6e5230 100%);
+  box-shadow:
+    inset 0 0 0 1px #2a1a0c,
+    inset 0 0 0 2px rgba(92,68,32,.7),
+    inset 0 0 18px rgba(24,12,4,.45);
+  border:1px solid #1c1008;
+}
+#board .ped.has{
+  box-shadow:
+    inset 0 0 0 1px #2a1a0c,
+    inset 0 0 0 2px rgba(120,90,42,.85),
+    inset 0 0 18px rgba(24,12,4,.4);
+}
+
+/* main animal — as large as the middle band allows, complete, sitting low */
+#board .ped .main{
+  position:absolute;
+  left:0; right:0;
+  top:var(--spotH);
+  bottom:var(--footH);
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+  margin:0; padding:1px 1px 0;
+  border:0; background:transparent;
+  box-shadow:none; overflow:hidden;
+  z-index:2;
+  -webkit-tap-highlight-color:transparent;
+}
+#board .ped .fig{
+  position:static !important;
+  display:block;
+  width:auto;
+  height:100%;
+  max-width:98%;
+  max-height:100%;
+  object-fit:contain;
+  object-position:center bottom;
+  padding:0; margin:0 auto;
+  transform:none !important;
+  filter:saturate(.9) contrast(1.06) !important;
+  pointer-events:none;
+}
+#board .ped .nm{display:none !important}
+
+/* footer: stack above full Arabic amount; never crop coins or digits */
+#board .ped .foot{
+  position:absolute;
+  left:0; right:0; bottom:0;
+  height:var(--footH);
+  z-index:4;
+  pointer-events:none;
+  overflow:visible;
+}
+#board .ped .bag{
+  display:none;
+  position:absolute;
+  bottom:1px;
+  flex-direction:column;
+  align-items:center;
+  gap:1px;
+  width:max-content;
+  max-width:46%;
+  overflow:visible;
+  box-sizing:border-box;
+}
+#board .ped .bag.pool{left:2px !important; right:auto !important; top:auto !important; bottom:1px !important; justify-content:flex-start; align-items:flex-start}
+#board .ped .bag.mine{left:auto !important; right:2px !important; top:auto !important; bottom:1px !important; justify-content:flex-end; align-items:flex-end}
+#board .ped .bag.on{display:flex}
+#board .ped .bag .piles{
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+  gap:1px;
+  overflow:visible;
+  flex:none;
+}
+#board .ped .bag .piles img{
+  display:block;
+  width:clamp(14px,4.6vw,18px);
+  height:auto;
+  flex:none;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.45));
+}
+#board .ped .bag .amt{
+  font:800 clamp(6px,1.8vw,7px)/1.15 "PingFang SC","Noto Sans SC",sans-serif;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.03em;
+  color:#2a1800;
+  background:linear-gradient(180deg,rgba(243,198,106,.95),rgba(168,116,31,.95));
+  border:1px solid #fff3cf;
+  border-radius:4px;
+  padding:1px 3px 0;
+  white-space:nowrap;
+  overflow:visible;
+}
+#board .ped .bag.pool .amt{
+  color:#f3e2b0;
+  background:rgba(28,14,6,.85);
+  border:1px solid #6a5030;
+}
+
+/* ---------- 两连 / 三连 plaques ----------
+   Triple is wider than pair (3 icons + ×20), so do not cap both at 50%.
+   Size to content, tuck inward, never clip the multiplier. */
+#board .ped .spot{
+  position:absolute;
+  top:2px;
+  z-index:5;
+  width:max-content !important;
+  max-width:none;
+  height:auto !important;
+  transform:none !important;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-start;
+  gap:1px;
+  padding:1px 1px 2px;
+  box-sizing:border-box;
+  overflow:visible;
+  border-radius:5px;
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  background:
+    linear-gradient(180deg, rgba(80,56,24,.55), rgba(24,12,6,.7)),
+    #3a2814;
+  border:1px solid #5a4020;
+  box-shadow:
+    inset 0 1px 0 rgba(230,200,140,.22),
+    inset 0 0 0 1px rgba(20,10,4,.45),
+    0 1px 2px rgba(0,0,0,.4);
+}
+#board .ped .spot.pair{left:2px; right:auto;}
+#board .ped .spot.triple{
+  left:auto;
+  right:2px;
+  background:
+    linear-gradient(180deg, rgba(90,40,16,.55), rgba(32,10,6,.72)),
+    #3a1c10;
+  border-color:#6a3820;
+}
+#board .ped .spot-row{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:0;
+  flex:none;
+  overflow:visible;
+  white-space:nowrap;
+}
+#board .ped .spot-row .si{
+  display:block;
+  height:clamp(11px,4.1vw,16px);
+  width:auto;
+  max-height:none;
+  max-width:clamp(12px,4.35vw,17px);
+  object-fit:contain;
+  object-position:center;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.55));
+  flex:none; flex-shrink:0;
+}
+#board .ped .spot.triple .spot-row .si{
+  height:clamp(10px,3.6vw,14px);
+  max-height:none;
+  max-width:clamp(11px,3.85vw,15px);
+}
+#board .ped .spot-row .mul{
+  flex:none;
+  margin:0 0 0 1px;
+  flex-shrink:0;
+  font:800 clamp(6.5px,2.05vw,8px)/1 "PingFang SC","Noto Sans SC",sans-serif;
+  color:#ffe29a;
+  text-shadow:0 1px 1px rgba(0,0,0,.75);
+  letter-spacing:-.04em;
+  white-space:nowrap;
+}
+#board .ped .spot.triple .spot-row .mul{color:#ffd0a0; font-size:clamp(6.5px,2.05vw,8px)}
+
+#board .ped .spot-meta{
+  display:none;
+  width:100%;
+  flex-direction:row;
+  align-items:flex-end;
+  justify-content:center;
+  gap:2px;
+  overflow:hidden;
+  pointer-events:none;
+  min-height:0;
+}
+#board .ped .spot.on .spot-meta{display:flex}
+#board .ped .spot-meta .piles{
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+  gap:1px;
+  overflow:visible;
+  flex:none;
+}
+#board .ped .spot-meta .piles img{
+  display:block;
+  width:11px;
+  height:auto;
+  flex:none;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.5));
+}
+#board .ped .spot-amt{
+  display:block;
+  flex:none;
+  font:800 clamp(5.5px,1.67vw,6.5px)/1.1 "PingFang SC","Noto Sans SC",sans-serif;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.04em;
+  color:#ffe9c0;
+  text-shadow:0 1px 1px rgba(0,0,0,.7);
+  white-space:nowrap;
+  text-align:center;
+  overflow:visible;
+}
+
+@media (max-width:899px){
+  #board{
+    width:100vw; max-width:100vw;
+    margin-left:calc(50% - 50vw);
+    margin-right:calc(50% - 50vw);
+    height:min(calc(100vw * 0.76),calc(50dvh - 128px));
+    aspect-ratio:auto; border-radius:0;
+  }
+}
+
+/* 豹子 overlay, pays ×20 */
+.result-overlay{
+  position:fixed; inset:0; z-index:70;
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+  gap:4px; padding:14% 16px 0;
+  background:rgba(8,4,1,.78);
+  pointer-events:none;
+}
+.result-overlay[hidden]{display:none !important}
+.result-overlay .win3d{
+  position:relative; left:auto; right:auto; top:auto; bottom:auto;
+  z-index:1; width:auto; max-width:92vw;
+  display:flex; justify-content:center; align-items:flex-start; gap:10px;
+  overflow:visible;
+}
+.result-overlay .win3d .mw{
+  position:relative;
+  width:min(22vw,92px); height:min(22vw,92px);
+  flex:none; overflow:visible;
+}
+.result-overlay .win3d .medal{position:absolute; inset:0}
+.result-overlay .win3d .medal .edge{
+  position:absolute; inset:0; border-radius:50%;
+  background:linear-gradient(160deg,#fff4c8,#e8c46a 32%,#8a5a16 78%,#c9a24e);
+  box-shadow:inset 0 0 0 2px #5a3a10,0 2px 0 #e8c46a,0 5px 0 #8a5a16,0 10px 18px rgba(0,0,0,.5);
+}
+.result-overlay .win3d .medal .face{
+  position:absolute; inset:8px; border-radius:50%; overflow:hidden;
+  background-color:#e8d4a4;
+  background-repeat:no-repeat !important;
+  background-position:center center !important;
+  background-size:72% auto !important;
+  box-shadow:inset 0 0 0 2px #7a4f16;
+}
+.result-overlay.feature .win3d .nm{display:none}
+.bao{text-align:center; margin-top:4px}
+.bao i{
+  display:block;
+  font:700 13px/1 "Songti SC","STSong","Noto Serif CJK SC",serif;
+  letter-spacing:.28em; color:#e8d0a0;
+  text-shadow:0 1px 4px rgba(0,0,0,.8);
+}
+.bao b{
+  display:block; margin-top:2px;
+  font:900 56px/1 "Songti SC","STSong","Noto Serif CJK SC","Noto Serif SC",serif;
+  color:#ffe27a; letter-spacing:.12em;
+  -webkit-text-stroke:3px #6a2a10; paint-order:stroke fill;
+  text-shadow:0 0 18px rgba(232,160,50,.55),0 4px 0 #3a1408,0 8px 16px rgba(0,0,0,.65);
+}
+.bao em{
+  display:block; margin-top:2px;
+  font:900 28px/1 "PingFang SC","Noto Sans SC",sans-serif;
+  font-style:normal; color:#ffe29a; letter-spacing:.08em;
+  text-shadow:0 0 12px rgba(232,160,50,.6),0 2px 0 #3a1408;
+}
+.bao-pay{
+  margin-top:2px;
+  font:900 28px/1 var(--num);
+  color:#fff1c4;
+  text-shadow:0 0 14px #f3c66a,0 2px 0 #6a4300,0 2px 8px rgba(0,0,0,.8);
+}
+#stage.showing .rope,
+#stage.showing #pullHint{visibility:hidden; pointer-events:none}
+#stage.showing #dice{opacity:.22}
+#stage.showing #cdBox{display:none}
+
+/* rules sheet: keep live look, slightly clearer new-rule emphasis */
+.sheet .sheet-box{max-height:78vh}
+.sheet li.new-rule{
+  color:#ffe9b8;
+  background:rgba(80,50,16,.35);
+  border-left:3px solid #c9a24e;
+  padding:4px 8px;
+  margin:6px 0;
+  border-radius:0 6px 6px 0;
+}
+
+/* ----- 中奖大特写：金额连跳 ----- */
+.bigwin{
+  position:fixed; inset:0; z-index:80;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  background:radial-gradient(ellipse at 50% 42%, rgba(80,48,12,.5) 0%, rgba(6,3,1,.88) 70%);
+  pointer-events:none; overflow:hidden;
+}
+.bigwin[hidden]{display:none !important}
+.bigwin .bw-coins{position:absolute; inset:0; pointer-events:none}
+.bigwin .bw-coins img{
+  position:absolute; width:28px; height:auto;
+  filter:drop-shadow(0 2px 4px rgba(0,0,0,.6));
+  animation:bwfly 2.4s ease-in-out infinite;
+}
+@keyframes bwfly{
+  0%{transform:translateY(8px) rotate(-8deg); opacity:.85}
+  50%{transform:translateY(-10px) rotate(8deg); opacity:1}
+  100%{transform:translateY(8px) rotate(-8deg); opacity:.85}
+}
+.bigwin .bw-medals{
+  display:flex; gap:8px; margin-bottom:8px; position:relative; z-index:2;
+}
+.bigwin .bw-medals i{
+  width:72px; height:72px; border-radius:50%;
+  background-color:#e8d4a4;
+  background-repeat:no-repeat; background-position:center; background-size:72% auto;
+  box-shadow:inset 0 0 0 3px #7a4f16, 0 0 0 4px #c9a24e, 0 6px 16px rgba(0,0,0,.5), 0 0 18px rgba(232,180,70,.45);
+}
+.bigwin .bw-title{text-align:center; position:relative; z-index:2; margin-bottom:4px}
+.bigwin .bw-title i{
+  display:block; font:700 14px/1 "Songti SC","STSong","Noto Serif CJK SC",serif;
+  letter-spacing:.32em; color:#e8d0a0; text-shadow:0 1px 4px rgba(0,0,0,.8);
+}
+.bigwin .bw-title b{
+  display:block; margin-top:2px;
+  font:900 58px/1 "Songti SC","STSong","Noto Serif CJK SC",serif;
+  color:#ffe27a; letter-spacing:.12em;
+  -webkit-text-stroke:3px #6a2a10; paint-order:stroke fill;
+  text-shadow:0 0 22px rgba(255,180,40,.7),0 4px 0 #3a1408,0 10px 20px rgba(0,0,0,.7);
+}
+.bigwin .bw-title em{
+  display:block; margin-top:2px; font-style:normal;
+  font:900 26px/1 "PingFang SC",sans-serif; color:#ffe29a; letter-spacing:.12em;
+  text-shadow:0 0 14px rgba(232,160,50,.7),0 2px 0 #3a1408;
+}
+.bigwin .bw-roll{
+  position:relative; z-index:2; margin-top:10px;
+  font:900 56px/1 "Orbitron",var(--num),"PingFang SC",sans-serif;
+  color:#fff6c8;
+  letter-spacing:.04em;
+  text-shadow:0 0 12px #f3c66a, 0 0 28px rgba(255,180,40,.9), 0 0 48px rgba(255,140,20,.55), 0 3px 0 #6a4300;
+  animation:bwglow 0.7s ease-in-out infinite alternate;
+}
+.bigwin .bw-roll .jitter{
+  display:inline-block;
+  animation:bwjit .12s steps(2) infinite;
+}
+@keyframes bwglow{from{filter:brightness(1)} to{filter:brightness(1.18)}}
+@keyframes bwjit{from{transform:translateY(0)} to{transform:translateY(-3px)}}
+.bigwin .bw-sub{
+  position:relative; z-index:2; margin-top:8px;
+  font:700 13px/1 "PingFang SC",sans-serif; color:#e8d0a0; letter-spacing:.18em;
+  text-shadow:0 1px 4px rgba(0,0,0,.8);
+}
+
+/* ---------- 实装补充：状态、点按反馈、中奖高亮 ---------- */
+#board .ped .main,#board .ped .spot{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#board .ped .main:active{background:rgba(255,230,160,.16)}
+#board .ped .spot:active{filter:brightness(1.35)}
+@media (hover:hover){#board .ped .main:hover{background:rgba(255,230,160,.1)}#board .ped .spot:hover{filter:brightness(1.2)}}
+#board .ped .spot.mine{border-color:#e8c46a;box-shadow:inset 0 1px 0 rgba(230,200,140,.3),inset 0 0 0 1px rgba(20,10,4,.45),0 0 0 1px rgba(232,196,106,.55),0 1px 2px rgba(0,0,0,.4)}
+#board .ped.win{animation:gfwin .9s ease-in-out infinite;box-shadow:inset 0 0 0 1px #2a1a0c,inset 0 0 0 3px #ffd36a,0 0 14px rgba(255,211,106,.75),inset 0 0 18px rgba(24,12,4,.4)}
+#board .ped.dim{background:linear-gradient(180deg,rgba(10,4,0,.55),rgba(10,4,0,.55)),linear-gradient(180deg,#b08c58 0%,#8f6e40 58%,#6e5230 100%)}
+#board .ped .spot.hit{animation:spothit .7s ease-in-out infinite alternate;border-color:#ffd36a;box-shadow:0 0 12px rgba(255,211,106,.95),inset 0 0 0 1px rgba(255,236,170,.7)}
+@keyframes spothit{from{filter:brightness(1)}to{filter:brightness(1.45)}}
+.result-overlay.feature .result-pop:empty{display:none}
+.bigwin.in .bw-medals i{animation:bwpop .55s cubic-bezier(.2,1.5,.4,1) both}
+.bigwin.in .bw-medals i:nth-child(2){animation-delay:.12s}.bigwin.in .bw-medals i:nth-child(3){animation-delay:.24s}
+.bigwin.in .bw-title{animation:bwpop .5s .3s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes bwpop{0%{opacity:0;transform:scale(.4)}100%{opacity:1;transform:scale(1)}}
+.bigwin .bw-sub{min-height:16px;text-align:center;padding:0 14px}
+.bigwin.done .bw-roll{animation:none;filter:brightness(1.15)}
+@media (prefers-reduced-motion:reduce){.bigwin .bw-coins img,.bigwin .bw-roll,.bigwin .bw-roll .jitter{animation:none}}
+/* 悬停 / 按下时不改格子底色（旧规则会把木色底整块换成浅色） */
+@media (hover:hover){#board .ped:hover{background:url(/o/img/grain.webp) center/120px auto,radial-gradient(ellipse at 50% 42%,rgba(210,176,120,.35),transparent 72%),linear-gradient(180deg,#b08c58 0%,#8f6e40 58%,#6e5230 100%)}}
+#board .ped:active{background:url(/o/img/grain.webp) center/120px auto,radial-gradient(ellipse at 50% 42%,rgba(210,176,120,.35),transparent 72%),linear-gradient(180deg,#b08c58 0%,#8f6e40 58%,#6e5230 100%)}
+@media (hover:hover){#board .ped.dim:hover,#board .ped.dim{background:linear-gradient(180deg,rgba(10,4,0,.55),rgba(10,4,0,.55)),linear-gradient(180deg,#b08c58 0%,#8f6e40 58%,#6e5230 100%)}}

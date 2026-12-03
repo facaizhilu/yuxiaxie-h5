@@ -11,6 +11,9 @@ const SYMS = [
   { id: 'elephant', short: '象', name: '吉祥象' },
 ];
 const IMG = (i) => `/o/img/m-${SYMS[i].id}.webp?v=${window.__V}`;
+const ICON = (i) => `/o/img/icon-${SYMS[i].id}.webp?v=${window.__V}`;                 // 两连 / 三连 牌面上的小动物
+const FACEIMG = (d, i) => `/o/img/face-${d}-${SYMS[i].id}.webp?v=${window.__V}`;       // 三种骰面样式 × 六图案（完整动物，已内切入圆章）
+const PAIR_MUL = 10, TRIPLE_MUL = 20;
 // 押注格改为 CSS 2×3 等分矩形，不再用壁画底板图定位
 const CHIPS = [
   { v: 10000, c: '#4d72d6' },
@@ -30,13 +33,18 @@ const toObj = (arr) => { const o = {}; (arr || []).forEach((v, i) => { if (v) o[
 const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`; };
 const retrigger = (el, c) => { el.classList.remove(c); void el.offsetWidth; el.classList.add(c); };
 
-const S = { round: 0, phase: 'bet', offset: 0, balance: 0, chip: 10000, me: '', pending: {}, mine: {}, pool: [0, 0, 0, 0, 0, 0], inflight: 0,
+const S = { round: 0, phase: 'bet', offset: 0, balance: 0, chip: 10000, me: '', pending: {}, mine: {}, minePair: {}, mineTriple: {},
+  pool: [0, 0, 0, 0, 0, 0], poolPair: [0, 0, 0, 0, 0, 0], poolTriple: [0, 0, 0, 0, 0, 0], inflight: 0,
   lastBets: JSON.parse(localStorage.getItem('yxx_last') || '{}'), history: [], released: 0 };
 let token = localStorage.getItem('yxx_token') || '';
 let ws, sending = false, entered = false, pulling = false;
 
 // 预取图片
-const imgsPromise = Promise.all(SYMS.map((_, i) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(im); im.src = IMG(i); })));
+const preload = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(im); im.src = src; });
+const imgsPromise = Promise.all([
+  ...SYMS.map((_, i) => preload(IMG(i))), ...SYMS.map((_, i) => preload(ICON(i))),
+  ...[0, 1, 2].flatMap((d) => SYMS.map((_, i) => preload(FACEIMG(d, i)))),
+]);
 
 // ================= 防 iOS 缩放 / 版本检查 =================
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
@@ -271,61 +279,52 @@ $('#enterBtn').addEventListener('click', () => { SND.tap(); enter(); });
 $('#switchUser').addEventListener('click', () => logout());
 
 // ================= 大厅构建 =================
+// 每格：左上「两连」牌（2 只小动物 ×10）、右上「三连」牌（3 只小动物 ×20）、中间主图案、底部金币堆 + 金额。三处都是独立点按目标。
 const board = $('#board');
+const spotRow = (i, n, mul) => `<span class="spot-row">${`<img class="si" src="${ICON(i)}" alt="">`.repeat(n)}<em class="mul">×${mul}</em></span><span class="spot-meta"></span>`;
 board.innerHTML = SYMS.map((s, i) => `
-  <button class="ped" data-i="${i}" aria-label="${s.name}">
-    <img class="fig" src="${IMG(i)}" alt="">
-    <span class="nm">${s.name}</span>
-    <div class="pool" id="pool${i}"></div>
-    <div class="mine" id="mine${i}"></div>
-    <div class="stack" id="stack${i}"></div>
-    <div class="badge" id="badge${i}"></div>
-  </button>`).join('');
+  <div class="ped" data-i="${i}">
+    <button class="spot pair" type="button" data-k="pair" aria-label="${s.short}两连，${PAIR_MUL}倍">${spotRow(i, 2, PAIR_MUL)}</button>
+    <button class="spot triple" type="button" data-k="triple" aria-label="${s.short}三连，${TRIPLE_MUL}倍">${spotRow(i, 3, TRIPLE_MUL)}</button>
+    <button class="main" type="button" data-k="main" aria-label="${s.name}"><img class="fig" src="${IMG(i)}" alt=""></button>
+    <div class="foot"></div>
+  </div>`).join('');
 const peds = [...board.querySelectorAll('.ped')];
 $('#chips').innerHTML = CHIPS.map((c) => `<button class="chip${c.v === S.chip ? ' sel' : ''}" data-v="${c.v}" style="--c:${c.c}">${fmt(c.v)}</button>`).join('');
 
 function renderBalance(bump) { $('#balance').textContent = fmt(S.balance); if (bump) retrigger($('.bal'), 'bump'); }
-function renderStack(i) {
-  const total = (S.mine[i] || 0) + (S.pool[i] || 0), el = $('#stack' + i);
-  if (!el) return;
-  let left = total, k = 0, html = '';
-  for (let c = CHIPS.length - 1; c >= 0 && k < 9; c--) {
-    while (left >= CHIPS[c].v && k < 9) {
-      html += `<i style="bottom:${k * 6}px;--cc:${CHIPS[c].c}"></i>`;
-      left -= CHIPS[c].v; k++;
-    }
-  }
-  el.innerHTML = html;
+// 金币堆：真实金币（扁圆币面 + 币边）叠成一摞，数量随金额增加；金额一律完整阿拉伯数字（千分位）
+const stackN = (total, kind) => kind === 'side' ? (total < 30000 ? 2 : 3) : (total < 20000 ? 2 : total < 50000 ? 3 : total < 150000 ? 4 : 5);
+const pilesHTML = (total, kind) => `<img src="/o/img/stack-${kind === 'side' ? 's' : 'm'}-${stackN(total, kind)}.webp" alt="">`;
+const bagHTML = (kind, v) => v ? `<div class="bag ${kind} on"><span class="piles">${pilesHTML(v, 'main')}</span><span class="amt">${fmt(v)}</span></div>` : `<div class="bag ${kind}"></div>`;
+const sideMap = { pair: ['minePair', 'poolPair'], triple: ['mineTriple', 'poolTriple'] };
+function renderCell(i) {
+  const ped = peds[i], m = S.mine[i] || 0, p = S.pool[i] || 0;
+  let any = m || p;
+  ped.querySelector('.foot').innerHTML = bagHTML('pool', p) + bagHTML('mine', m);
+  ['pair', 'triple'].forEach((k) => {
+    const mi = S[sideMap[k][0]][i] || 0, po = S[sideMap[k][1]][i] || 0, t = mi + po, sp = ped.querySelector('.spot.' + k);
+    sp.classList.toggle('on', !!t); sp.classList.toggle('mine', !!mi);
+    sp.querySelector('.spot-meta').innerHTML = t ? `<span class="piles">${pilesHTML(t, 'side')}</span><span class="spot-amt">${fmt(t)}</span>` : '';
+    any = any || t;
+  });
+  ped.classList.toggle('has', !!any);
 }
-function renderPed(i) {
-  const m = S.mine[i] || 0, el = $('#mine' + i);
-  el.classList.toggle('on', !!m);
-  el.innerHTML = m ? fmt(m) : '';
-  peds[i].classList.toggle('has', !!(m || S.pool[i]));
-  renderStack(i);
-}
-function renderPool(i) {
-  const v = S.pool[i] || 0, el = $('#pool' + i);
-  if (!el) return;
-  el.textContent = v ? fmt(v) : '';
-  el.classList.toggle('on', !!v);
-  peds[i].classList.toggle('has', !!(v || S.mine[i]));
-  renderStack(i);
-}
-function renderPools() { SYMS.forEach((_, i) => renderPool(i)); }
-function renderAll() { SYMS.forEach((_, i) => renderPed(i)); renderPools(); renderBalance(); }
+function renderPools() { SYMS.forEach((_, i) => renderCell(i)); }
+function renderAll() { SYMS.forEach((_, i) => renderCell(i)); renderBalance(); }
+const mineTotal = () => sum(S.mine) + sum(S.minePair) + sum(S.mineTriple);
 const histImgs = (r) => r.map((s) => `<img src="${IMG(s)}" alt="">`).join('');
 function setRound(n) { S.round = n; $('#round').textContent = `第 ${n} 局`; }
 function setOnline(n) { const el = $('#onlineN'); if (el && n) el.textContent = n; }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1600); }
 let flyN = 0;
-function flyChip(from, to, col) {
+// 筹码飞入：from 为筹码按钮（玩家）或 null（机器人，从上方飞入）；to 为目标元素，fx/fy 为目标内的位置比例
+function flyChip(from, to, col, fx, fy) {
   if (!to || flyN >= 10) return;
   const box = to.getBoundingClientRect();
-  const st = to.querySelector && to.querySelector('.stack');
-  const dest = (st && st.getBoundingClientRect().width) ? st.getBoundingClientRect() : box;
-  const tx = dest.left + dest.width / 2, ty = dest.top + dest.height * 0.25;
+  if (!box.width) return;
+  const tx = box.left + box.width * (fx == null ? 0.5 : fx), ty = box.top + box.height * (fy == null ? 0.5 : fy);
   let sx, sy;
   if (from && from.getBoundingClientRect) {
     const a = from.getBoundingClientRect();
@@ -389,24 +388,27 @@ function chipColor(v) {
   for (let c = CHIPS.length - 1; c >= 0; c--) if (v >= CHIPS[c].v) return CHIPS[c].c;
   return CHIPS[0].c;
 }
-// 中奖派彩：金币从格子飞向机器人（上方离屏）或玩家余额，并弹出滚动的 +金额
-function payoutAnim(mine, pool, cnt, prevBal, newBal, playerWin) {
+// 中奖派彩：金币从格子飞向机器人（上方离屏）或玩家余额，并弹出滚动的 +金额（quiet：特写层已有金额连跳时不再弹出）
+function payoutAnim(snap, cnt, prevBal, newBal, playerWin, quiet) {
   const balEl = $('#balance');
+  const g = (o, i) => o[i] || 0;
   (cnt || []).forEach((c, i) => {
     if (!c) return;
     const cell = peds[i], box = cell.getBoundingClientRect();
     const sx = box.left + box.width * 0.72, sy = box.top + box.height * 0.55;
-    const botWin = (pool[i] || 0) * (1 + c), myWinC = (mine[i] || 0) * (1 + c);
+    const botWin = g(snap.pool, i) * 2 + (c === 2 ? g(snap.poolPair, i) * PAIR_MUL : 0) + (c === 3 ? g(snap.poolTriple, i) * TRIPLE_MUL : 0);
+    const myWinC = g(snap.mine, i) * 2 + (c === 2 ? g(snap.pair, i) * PAIR_MUL : 0) + (c === 3 ? g(snap.triple, i) * TRIPLE_MUL : 0);
+    const botBase = g(snap.pool, i) || g(snap.poolPair, i) || g(snap.poolTriple, i), myBase = g(snap.mine, i) || g(snap.pair, i) || g(snap.triple, i);
     if (botWin > 0) {
-      popPayout(cell, botWin, 'bot');
+      if (!quiet) popPayout(cell, botWin, 'bot');
       const n = Math.min(4, 2 + (c > 1 ? 1 : 0));
-      for (let k = 0; k < n; k++) setTimeout(() => flyChipXY(sx + Math.random() * 16 - 8, sy + Math.random() * 8 - 4, sx + Math.random() * 90 - 45, -28 - Math.random() * 36, chipColor(pool[i]), 400 + k * 20), k * 45);
+      for (let k = 0; k < n; k++) setTimeout(() => flyChipXY(sx + Math.random() * 16 - 8, sy + Math.random() * 8 - 4, sx + Math.random() * 90 - 45, -28 - Math.random() * 36, chipColor(botBase), 400 + k * 20), k * 45);
     }
     if (myWinC > 0 && balEl) {
-      popPayout(cell, myWinC, 'me');
+      if (!quiet) popPayout(cell, myWinC, 'me');
       const dest = balEl.getBoundingClientRect();
       const n = Math.min(4, 2 + (c > 1 ? 1 : 0));
-      for (let k = 0; k < n; k++) setTimeout(() => flyChipXY(sx + Math.random() * 16 - 8, sy, dest.left + dest.width / 2, dest.top + dest.height / 2, chipColor(mine[i]), 500), 30 + k * 50);
+      for (let k = 0; k < n; k++) setTimeout(() => flyChipXY(sx + Math.random() * 16 - 8, sy, dest.left + dest.width / 2, dest.top + dest.height / 2, chipColor(myBase), 500), 30 + k * 50);
     }
   });
   if (playerWin > 0 && balEl) {
@@ -440,50 +442,63 @@ chipsEl.addEventListener('click', (e) => {
   selectChip(b);
 });
 const canBet = () => { if (S.phase === 'show') resetRound(); if (S.phase !== 'bet') { toast('骰子已放下，请等待开奖'); return false; } return true; };
-function placeChip(i) {
+const SIDE_FIELD = { main: 'bets', pair: 'pair', triple: 'triple' }, SIDE_KEY = { main: 'mine', pair: 'minePair', triple: 'mineTriple' };
+// kind：main 普通押注 / pair 两连 / triple 三连（豹子）；各自独立点按，放下当前选中的筹码
+function placeChip(i, kind) {
+  kind = kind || 'main';
   if (!canBet()) return;
   if (S.chip > S.balance) return toast('余额不足');
   if (!ws || ws.readyState !== 1) return toast('网络连接中，请稍候');
+  const key = SIDE_KEY[kind];
   S.balance -= S.chip;
-  S.mine[i] = (S.mine[i] || 0) + S.chip;
+  S[key][i] = (S[key][i] || 0) + S.chip;
   S.inflight = (S.inflight || 0) + 1;
-  flyChip(document.querySelector('.chip.sel'), peds[i]);
-  SND.chip(); renderPed(i); renderBalance(true); hideHint(); armHint();
+  const ped = peds[i];
+  if (kind === 'main') flyChip(document.querySelector('.chip.sel'), ped.querySelector('.foot'), null, 0.78, 0.55);
+  else flyChip(document.querySelector('.chip.sel'), ped.querySelector('.spot.' + kind), null, 0.5, 0.5);
+  SND.chip(); renderCell(i); renderBalance(true); hideHint(); armHint();
   if (navigator.vibrate) navigator.vibrate(8);
-  ws.send(JSON.stringify({ t: 'bet', bets: { [i]: S.chip } }));
+  ws.send(JSON.stringify({ t: 'bet', [SIDE_FIELD[kind]]: { [i]: S.chip } }));
+}
+function betTarget(e) {
+  const t = e.target.closest && e.target.closest('.ped'); if (!t) return null;
+  const sp = e.target.closest('.spot');
+  return { i: +t.dataset.i, kind: sp ? (sp.classList.contains('pair') ? 'pair' : 'triple') : 'main' };
 }
 board.addEventListener('touchend', (e) => {
-  const t = e.target.closest('.ped'); if (!t) return;
+  const t = betTarget(e); if (!t) return;
   e.preventDefault();
-  placeChip(+t.dataset.i);
+  placeChip(t.i, t.kind);
 }, { passive: false });
 board.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') return;
-  const t = e.target.closest('.ped'); if (!t) return;
+  const t = betTarget(e); if (!t) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   e.preventDefault();
-  placeChip(+t.dataset.i);
+  placeChip(t.i, t.kind);
 });
 board.addEventListener('pointerenter', (e) => { if (e.target.closest && e.target.closest('.ped') && matchMedia('(hover:hover)').matches) SND.hover(); }, true);
 $('#btnClear').addEventListener('click', () => {
   if (!canBet()) return;
-  if (!sum(S.mine)) return toast('没有可取消的下注');
+  if (!mineTotal()) return toast('没有可取消的下注');
   if (!ws || ws.readyState !== 1) return toast('网络连接中，请稍候');
   ws.send(JSON.stringify({ t: 'cancel' }));
 });
-
 // 底部导航 / 弹层
 function sheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; SND.tap(); }
 $('#sheetX').addEventListener('click', () => { $('#sheet').hidden = true; });
 $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') $('#sheet').hidden = true; });
 $('#navHist').addEventListener('click', () => sheet(`<h3>开奖历史</h3>${S.history.slice(0, 30).map((r, k) => `<div class="hrow"><span style="width:56px">#${S.rounds - k}</span>${histImgs(r)}<span>${r.map((s) => SYMS[s].short).join(' · ')}</span></div>`).join('') || '<p>暂无记录</p>'}`));
-$('#navFair').addEventListener('click', () => sheet(`<h3>规则说明</h3><ul>
-  <li>选择筹码，点击图案即可下注，点一次下一注，可连续快速点击。</li>
+const RULES_HTML = `<h3>规则说明</h3><ul>
+  <li>选择筹码，点击图案即可下注，点一次下一注，可连续快速点击。点击左上角两只图案为押两连，点击右上角三只图案为押三连（豹子）。</li>
   <li>每局 30 秒倒计时，到 0 自动拉绳；下注成功后可提前拉下右侧拉绳。拉一次，木板翻下，三颗骰子一起落下，本局下注锁定。</li>
-  <li>「取消下注」可在拉绳前取消本局全部下注并退还金币。</li>
-  <li>押中的图案每出现 1 次，赔付 1 倍下注额并退还本金（出现 2 次赔 2 倍，3 次赔 3 倍）。</li>
+  <li>「取消下注」可在拉绳前取消本局全部下注（含两连、三连）并退还金币。</li>
+  <li class="new-rule">普通押注：该图案在三颗骰子中只要出现 1 次或以上即中奖，一律赔付 1 倍并退还本金（合计返还下注额的 2 倍）。出现 2 次或 3 次不再额外加倍。</li>
+  <li class="new-rule">两连：该图案在三颗骰子中恰好出现 2 次即中奖，赔付 ${PAIR_MUL} 倍（含本金）。开出三连（3 次）时，两连注不中奖。</li>
+  <li class="new-rule">三连（豹子）：三颗骰子均为该图案即中奖，赔付 ${TRIPLE_MUL} 倍（含本金）。</li>
   <li>第一次点击下注时服务器用加密随机数（crypto.randomInt）定下结果，每位玩家独立一局。</li>
-  <li>本游戏仅使用虚拟演示币，不可充值、提现或兑换。</li></ul>`));
+  <li>本游戏仅使用虚拟演示币，不可充值、提现或兑换。</li></ul>`;
+$('#navFair').addEventListener('click', () => sheet(RULES_HTML));
 $('#navMenu').addEventListener('click', () => {
   sheet(`<h3>菜单</h3><p>当前账号：<b>${esc(S.me)}</b></p><button class="menu-btn" id="mMusic">${SND.muted ? '开启音乐' : '关闭音乐'}</button><button class="menu-btn" id="mOut">退出登录</button>`);
   $('#mMusic').onclick = (e) => { musicBtn(e); $('#sheet').hidden = true; };
@@ -496,31 +511,11 @@ const cdBox = $('#cdBox'), cdNum = $('#cdNum'), cdBig = $('#cdBig');
 const FACES = ['ft', 'ff', 'fr', 'fl', 'fb', 'fk'];
 const RF = { ft: [0, 0], ff: [90, 0], fb: [-90, 0], fk: [180, 0], fr: [0, -90], fl: [0, 90] };   // 把该面转到正上方
 const PERM = [[0, 2, 5, 1, 4, 3], [1, 3, 4, 2, 5, 0], [5, 0, 2, 3, 1, 4]];                      // 每颗骰子 6 面的图案
-const STY = [
-  { base: ['#f6ecd2', '#d8c49a'], rim: '#b8862e', medal: ['#f1e2c0', '#d9c08e'] },
-  { base: ['#b8362a', '#6e1810'], rim: '#e8c46a', medal: ['#f1e2c0', '#d9c08e'] },
-  { base: ['#f0d58a', '#b8862e'], rim: '#7a4f16', medal: ['#f1e2c0', '#d9c08e'] },
-];
 const TILT = -22;
 const PLANK_UP = 90, PLANK_DOWN = 20;                // 木板：平放（承托骰子）→ 前沿向观众一侧翻下约 70°
 let G = {}, faceURL = [[], [], []];
 const D = [0, 1, 2].map((i) => ({ i, state: 'held', face: 'ff', el: null, ghosts: [] }));
 
-function faceImg(img, st) {
-  const S2 = 256, k = S2 / 320, cv = document.createElement('canvas'); cv.width = cv.height = S2; const g = cv.getContext('2d');
-  const bg = g.createRadialGradient(S2 * 0.35, S2 * 0.3, 10 * k, S2 / 2, S2 / 2, S2 * 0.75); bg.addColorStop(0, st.base[0]); bg.addColorStop(1, st.base[1]);
-  g.fillStyle = bg; g.fillRect(0, 0, S2, S2);
-  g.strokeStyle = st.rim; g.globalAlpha = 0.7; g.lineWidth = 4 * k; g.strokeRect(16 * k, 16 * k, S2 - 32 * k, S2 - 32 * k); g.globalAlpha = 1;
-  const md = g.createRadialGradient(S2 / 2, S2 * 0.45, 20 * k, S2 / 2, S2 / 2, S2 * 0.42); md.addColorStop(0, st.medal[0]); md.addColorStop(1, st.medal[1]);
-  g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.4, 0, 7); g.fillStyle = md; g.fill();
-  g.lineWidth = 6 * k; g.strokeStyle = '#c9a24e'; g.stroke();
-  g.lineWidth = 2 * k; g.strokeStyle = '#6a4418'; g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.37, 0, 7); g.stroke();
-  g.save(); g.beginPath(); g.arc(S2 / 2, S2 / 2, S2 * 0.365, 0, 7); g.clip();
-  const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1, box = S2 * 0.64, sc = Math.min(box / iw, box / ih);
-  try { g.drawImage(img, (S2 - iw * sc) / 2, (S2 - ih * sc) / 2, iw * sc, ih * sc); } catch (_) {}
-  g.restore();
-  return cv.toDataURL('image/png');
-}
 function cubeHTML(i) { return '<i class="die-sh"></i><div class="die">' + FACES.map((f, k) => `<i class="f ${f}" style="background-image:url(${faceURL[i][PERM[i][k]]})"></i>`).join('') + '</div>'; }
 function buildDice() {
   diceBox.innerHTML = '';
@@ -692,7 +687,7 @@ function dieDone() {
 // ================= 拉绳（触屏 / 鼠标拖动把手，拉一次即放下三颗骰子） =================
 let drag = null;
 const LIGHT = 22;
-const betReady = () => sum(S.mine) > 0 && !S.inflight;
+const betReady = () => mineTotal() > 0 && !S.inflight;
 function canPull(quiet) {
   if (pulling || S.phase !== 'bet') return false;
   if (!betReady()) { if (!quiet) toast(S.inflight ? '下注确认中…' : '请先下注，或等待倒计时自动拉绳'); return false; }
@@ -758,7 +753,7 @@ function resumeCountdown() {   // 拉绳失败：继续原倒计时（至少留 
 }
 function stopCountdown() { clearInterval(cdTimer); cdTimer = 0; cdBox.hidden = true; cdBox.classList.remove('urgent'); cdBig.className = 'cd-big'; stopBots(); }
 
-// 模拟其他玩家下注：仅展示在格子上的总额，不影响余额与结算
+// 模拟其他玩家下注：仅展示在格子上的总额（普通 / 两连 / 三连），不影响余额与结算
 const BOT_W = [8, 7, 6, 5, 4, 3, 2, 1, 1];
 let botTimer = 0;
 function botChip() {
@@ -769,18 +764,23 @@ function botChip() {
 function stopBots() { clearTimeout(botTimer); botTimer = 0; }
 function startBots(reset) {
   stopBots();
-  if (reset) { S.pool = [0, 0, 0, 0, 0, 0]; renderPools(); }
+  if (reset) { S.pool = [0, 0, 0, 0, 0, 0]; S.poolPair = [0, 0, 0, 0, 0, 0]; S.poolTriple = [0, 0, 0, 0, 0, 0]; renderPools(); }
   const next = () => {
     if (S.phase !== 'bet' || pulling) return;
     botTimer = setTimeout(() => {
       if (S.phase !== 'bet' || pulling) return;
       const n = 1 + (Math.random() < 0.28 ? 1 : 0);
       for (let k = 0; k < n; k++) {
-        const i = Math.floor(Math.random() * 6);
+        const i = Math.floor(Math.random() * 6), r = Math.random();
+        const kind = r < 0.68 ? 'main' : r < 0.86 ? 'pair' : 'triple';
         const v = botChip(), ch = CHIPS.find((c) => c.v === v);
-        S.pool[i] = (S.pool[i] || 0) + v;
-        flyChip(null, peds[i], ch ? ch.c : '#d4a24a');
-        renderPool(i);
+        const arr = kind === 'main' ? S.pool : kind === 'pair' ? S.poolPair : S.poolTriple;
+        arr[i] = (arr[i] || 0) + v;
+        const ped = peds[i];
+        if (kind === 'main') flyChip(null, ped.querySelector('.foot'), ch ? ch.c : '#d4a24a', 0.22, 0.55);
+        else flyChip(null, ped.querySelector('.spot.' + kind), ch ? ch.c : '#d4a24a', 0.5, 0.5);
+        SND.coin(0.5);
+        renderCell(i);
       }
       next();
     }, 380 + Math.random() * 1400);
@@ -808,32 +808,104 @@ function onDrop(m) {
 }
 function showResult(m) {
   const r = m.result, cnt = m.counts;
-  const prevBal = S.balance, mineSnap = { ...S.mine }, poolSnap = (S.pool || []).slice();
+  const prevBal = S.balance;
+  const snap = { mine: { ...S.mine }, pair: { ...S.minePair }, triple: { ...S.mineTriple }, pool: S.pool.slice(), poolPair: S.poolPair.slice(), poolTriple: S.poolTriple.slice() };
   S.phase = 'show'; pulling = false;
   SND.reveal();
   stageEl.classList.add('showing');
-  const ov = $('#resultOverlay'); if (ov) ov.hidden = false;
-  $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
-  retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
-  peds.forEach((t, i) => { if (cnt[i]) { t.classList.add('win'); $('#badge' + i).textContent = '×' + cnt[i]; } else t.classList.add('dim'); });
-  S.balance = m.balance; S.mine = toObj(m.bets);
-  const win = m.myWin, bet = m.myBet, pop = $('#resultPop');
-  if (win > 0) { pop.className = 'result-pop win'; pop.innerHTML = `+${fmt(win)}`; SND.win(win - bet >= bet * 2 || win >= 10000); }
-  else if (bet > 0) { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未中奖'; SND.lose(); }
-  else { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未下注'; }
-  retrigger(pop, 'go');
-  payoutAnim(mineSnap, poolSnap, cnt, prevBal, m.balance, win);
+  S.balance = m.balance; S.mine = toObj(m.bets); S.minePair = toObj(m.pairBets); S.mineTriple = toObj(m.tripleBets);
+  const win = m.myWin, bet = m.myBet, sideWin = (m.pairWin || 0) + (m.tripleWin || 0);
+  // 本局是否开出 豹子（某图案 3 次）/ 两连（某图案恰好 2 次）
+  const ti = cnt.indexOf(3), pi = cnt.indexOf(2);
+  const kind = ti >= 0 ? 'triple' : pi >= 0 ? 'pair' : null, fi = kind === 'triple' ? ti : pi;
+  peds.forEach((t, i) => {
+    if (cnt[i]) t.classList.add('win'); else t.classList.add('dim');
+    if (kind && i === fi) t.querySelector('.spot.' + kind).classList.add('hit');
+  });
+  const ov = $('#resultOverlay'), pop = $('#resultPop'), bao = $('#bao');
+  let resetMs = 5200;
+  if (kind && sideWin > 0) {
+    // 情形 1：玩家赢了两连 / 三连 → 大特写，金额连续跳动累加到完整赢得金额
+    if (ov) ov.hidden = true;
+    showBigWin(kind, fi, win, m);
+    SND.feature(kind); SND.win(true);
+    payoutAnim(snap, cnt, prevBal, m.balance, win, true);
+    resetMs = 7600;
+  } else if (kind) {
+    // 情形 2：开出了两连 / 豹子但玩家没中这类注 → 只显示普通的 两连 / 豹子 特写，无金额
+    if (ov) { ov.hidden = false; ov.classList.add('feature'); }
+    $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
+    retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
+    bao.hidden = false; bao.querySelector('i').textContent = kind === 'triple' ? '三连' : '同图两只'; bao.querySelector('b').textContent = kind === 'triple' ? '豹子' : '两连'; bao.querySelector('em').textContent = '×' + (kind === 'triple' ? TRIPLE_MUL : PAIR_MUL);
+    pop.className = 'result-pop'; pop.innerHTML = '';
+    if (!win) renderBalance();
+    SND.feature(kind);
+    payoutAnim(snap, cnt, prevBal, m.balance, win, true);
+    resetMs = 5600;
+  } else {
+    // 普通结果：居中奖章
+    if (ov) ov.hidden = false;
+    $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
+    retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
+    if (win > 0) { pop.className = 'result-pop win'; pop.innerHTML = `+${fmt(win)}`; SND.win(win - bet >= bet * 2 || win >= 10000); }
+    else if (bet > 0) { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未中奖'; SND.lose(); }
+    else { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未下注'; }
+    retrigger(pop, 'go');
+    payoutAnim(snap, cnt, prevBal, m.balance, win, false);
+  }
   if (bet > 0) { S.lastBets = { ...S.mine }; localStorage.setItem('yxx_last', JSON.stringify(S.lastBets)); }
   S.history.unshift(r); S.rounds = (S.rounds || 0) + 1;
-  clearTimeout(resetT); resetT = setTimeout(resetRound, 5200);
+  clearTimeout(resetT); resetT = setTimeout(resetRound, resetMs);
+}
+
+// 中奖大特写：两连 / 三连中奖。大号金额连续跳动（个位乱跳）累加到完整赢得金额，金光 + 飞舞金币
+const BIGWIN_COINS = [[8, 18, 32, 0], [18, 70, 22, 0.4], [78, 16, 26, 0.8], [88, 62, 30, 0.2], [12, 42, 20, 1.1], [70, 78, 24, 0.6], [42, 8, 18, 1.4], [50, 82, 28, 0.3], [28, 12, 16, 0.9], [86, 40, 22, 1.2], [6, 58, 18, 0.5], [92, 22, 20, 1.6]];
+let bwRaf = 0, bwTick = 0;
+function showBigWin(kind, fi, total, m) {
+  const ov = $('#bigwin'); if (!ov) return;
+  const n = kind === 'triple' ? 3 : 2;
+  ov.className = 'bigwin ' + kind;
+  $('#bwCoins').innerHTML = BIGWIN_COINS.map((c) => `<img src="/o/img/coin.webp" alt="" style="left:${c[0]}%;top:${c[1]}%;width:${c[2]}px;animation-delay:${c[3]}s">`).join('');
+  $('#bwMedals').innerHTML = `<i style="background-image:url(${IMG(fi)})"></i>`.repeat(n);
+  const ti = $('#bwTitle');
+  ti.querySelector('i').textContent = kind === 'triple' ? '三连' : '同图两只';
+  ti.querySelector('b').textContent = kind === 'triple' ? '豹子' : '两连';
+  ti.querySelector('em').textContent = '×' + (kind === 'triple' ? TRIPLE_MUL : PAIR_MUL);
+  const parts = [];
+  if (m.tripleWin) parts.push(`三连 +${fmt(m.tripleWin)}`);
+  if (m.pairWin) parts.push(`两连 +${fmt(m.pairWin)}`);
+  if (m.mainWin) parts.push(`普通 +${fmt(m.mainWin)}`);
+  $('#bwSub').textContent = '奖金连跳中…';
+  ov.hidden = false;
+  retrigger(ov, 'in');
+  const el = $('#bwNum'), t0 = performance.now(), dur = Math.min(3600, 2200 + Math.log10(Math.max(10, total)) * 130);
+  el.classList.add('jitter'); el.textContent = '0';
+  cancelAnimationFrame(bwRaf); clearInterval(bwTick);
+  bwTick = setInterval(() => SND.coin(0.3), 120);
+  const tick = (now) => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    let v = Math.round(total * e);
+    if (k < 0.94) v += Math.floor((Math.random() - 0.5) * Math.max(8, total * 0.002) * (1 - k));   // 低位数字乱跳
+    v = Math.max(0, Math.min(total, v));
+    el.textContent = fmt(v);
+    if (k < 1) bwRaf = requestAnimationFrame(tick);
+    else {
+      el.textContent = fmt(total); el.classList.remove('jitter'); clearInterval(bwTick);
+      $('#bwSub').textContent = parts.join(' · ') + '（含本金）';
+      ov.classList.add('done');
+    }
+  };
+  bwRaf = requestAnimationFrame(tick);
 }
 let resetT;
 function resetRound() {
   clearTimeout(resetT);
-  S.phase = 'bet'; S.released = 0; S.mine = {}; pulling = false; pendingSettle = null;
-  peds.forEach((t) => t.classList.remove('win', 'dim')); board.classList.remove('locked');
+  S.phase = 'bet'; S.released = 0; S.mine = {}; S.minePair = {}; S.mineTriple = {}; pulling = false; pendingSettle = null;
+  peds.forEach((t) => { t.classList.remove('win', 'dim'); t.querySelectorAll('.spot.hit').forEach((x) => x.classList.remove('hit')); }); board.classList.remove('locked');
   stageEl.classList.remove('showing');
-  const ov = $('#resultOverlay'); if (ov) ov.hidden = true;
+  const ov = $('#resultOverlay'); if (ov) { ov.hidden = true; ov.classList.remove('feature'); }
+  const bw = $('#bigwin'); if (bw) { bw.hidden = true; bw.className = 'bigwin'; } cancelAnimationFrame(bwRaf); clearInterval(bwTick);
+  const bao = $('#bao'); if (bao) bao.hidden = true;
   $('#win3d').classList.remove('go'); $('#win3d').innerHTML = ''; $('#ring').classList.remove('hot'); $('#resultPop').classList.remove('go');
   randomFaces(); raisePlank();
   D.forEach((d) => { d.state = 'held'; place(d); retrigger(d.el, 'back'); });
@@ -852,7 +924,7 @@ function onMsg(m) {
       S.me = m.me.name; $('#meName').textContent = S.me;
       S.history = m.history || []; S.rounds = m.rounds || 0; setRound(m.round);
       if (S.phase !== 'show' && !D.some((d) => d.state === 'roll')) {
-        if (!S.inflight) { S.balance = m.me.balance; S.mine = toObj(m.myBets); }
+        if (!S.inflight) { S.balance = m.me.balance; S.mine = toObj(m.myBets); S.minePair = toObj(m.myPair); S.mineTriple = toObj(m.myTriple); }
         S.released = m.released || 0;
         S.phase = S.released ? 'drop' : 'bet'; board.classList.toggle('locked', !!S.released);
         D.forEach((d, i) => { if (i < S.released) landInstant(i, m.landed[i]); else { d.state = 'held'; place(d); } });
@@ -863,14 +935,14 @@ function onMsg(m) {
     case 'betok':
       S.inflight = Math.max(0, (S.inflight || 0) - 1);
       setRound(m.round);
-      if (!S.inflight) { S.balance = m.balance; S.mine = toObj(m.myBets); renderAll(); }
+      if (!S.inflight) { S.balance = m.balance; S.mine = toObj(m.myBets); S.minePair = toObj(m.myPair); S.mineTriple = toObj(m.myTriple); renderAll(); }
       armHint(); break;
     case 'betfail':
       S.inflight = Math.max(0, (S.inflight || 0) - 1);
-      S.balance = m.balance; if (m.myBets) S.mine = toObj(m.myBets);
+      S.balance = m.balance; if (m.myBets) { S.mine = toObj(m.myBets); S.minePair = toObj(m.myPair); S.mineTriple = toObj(m.myTriple); }
       renderAll(); toast(m.error); break;
     case 'cancelok':
-      S.inflight = 0; S.balance = m.balance; S.mine = {}; S.pending = {};
+      S.inflight = 0; S.balance = m.balance; S.mine = {}; S.minePair = {}; S.mineTriple = {}; S.pending = {};
       renderAll(); renderBalance(true); SND.clear(); toast('已取消下注，退还 ' + fmt(m.refund)); armHint(); break;
     case 'cancelfail': toast(m.error); break;
     case 'drop': onDrop(m); break;
@@ -891,7 +963,7 @@ async function enter() {
   $('#login').hidden = true; $('#lobby').hidden = false; syncMusicIcons();
   SND.music('lobby'); SND.tryResume();
   const imgs = await imgsPromise;
-  faceURL = STY.map((st) => imgs.map((im) => faceImg(im, st)));
+  faceURL = [0, 1, 2].map((d) => SYMS.map((_, i) => FACEIMG(d, i)));
   buildDice(); layout(); renderAll();
   connect();
 }
@@ -911,3 +983,4 @@ function logout() {
   }
 })();
 window.__yxx = S;
+window.__onMsg = onMsg;   // 调试 / 自动化测试用

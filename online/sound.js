@@ -162,7 +162,62 @@ window.SND = (function () {
     },
     phase(p) { if (ctx) duck({ bet: 1, lock: 0.35, roll: 0.22, show: 0.32 }[p] || 1, p === 'bet' ? 1 : 0.12); },
     tap() { play('tap', { v: 0.7 }); }, hover() { play('hover', { v: 0.35 }); },
-    chip() { play('chip', { v: 0.7, rate: rnd(0.95, 1.08) }); play(pick(['chipLay1', 'chipLay2', 'chipLay3']), { v: 0.6, rate: rnd(1, 1.15) }); },
+    chip() { play('chip', { v: 0.7, rate: rnd(0.95, 1.08) }); play(pick(['chipLay1', 'chipLay2', 'chipLay3']), { v: 0.6, rate: rnd(1, 1.15) }); this.coin(0.6); },
+    // 金币叮当：每次下注成功（玩家 / 机器人）都响一下，音高每次略有不同
+    coin(v, pitch) {
+      if (v == null) v = 0.6;
+      init(); if (!ctx) return;
+      if (ctx.state !== 'running') { try { ctx.resume(); } catch (_) {} }
+      if (muted || ctx.state !== 'running') return;
+      const now = ctx.currentTime, k = pitch || rnd(0.9, 1.13);
+      const ring = (f, vol, dec, at, typ) => {
+        const o = ctx.createOscillator(); o.type = typ || 'sine'; o.frequency.value = f;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, now + at); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), now + at + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + at + dec);
+        o.connect(g); g.connect(sfx); o.start(now + at); o.stop(now + at + dec + 0.03);
+      };
+      ring(2350 * k, 0.2 * v, 0.17, 0); ring(3180 * k, 0.15 * v, 0.12, 0.003); ring(5260 * k, 0.07 * v, 0.07, 0.002);
+      ring(2800 * k * 1.06, 0.13 * v, 0.13, 0.055); ring(4100 * k, 0.07 * v, 0.08, 0.058);
+    },
+    // 开出两连 / 豹子后的特效音：两连 = 清脆一声叮；三连 = 低音鼓点 + 上行音阶 + 镲声 + 和弦 + 金币雨（更有气势）
+    feature(kind) {
+      init(); if (!ctx) return;
+      if (ctx.state !== 'running') { try { ctx.resume(); } catch (_) {} }
+      if (muted || ctx.state !== 'running') return;
+      const t0 = ctx.currentTime + 0.35;
+      const bell = (f, at, vol, dec) => {
+        [[1, 1], [2.01, 0.42], [2.76, 0.22], [5.4, 0.1]].forEach(([m, a], j) => {
+          const o = ctx.createOscillator(); o.type = j ? 'sine' : 'triangle'; o.frequency.value = f * m;
+          const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * a), t0 + at + 0.006);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dec / (1 + j * 0.6));
+          o.connect(g); g.connect(sfx); o.start(t0 + at); o.stop(t0 + at + dec + 0.05);
+        });
+      };
+      const noise = (at, dur, hp, vol) => {
+        const sr = ctx.sampleRate, buf = ctx.createBuffer(1, Math.floor(sr * dur), sr), d = buf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.2);
+        const src = ctx.createBufferSource(); src.buffer = buf;
+        const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp;
+        const g = ctx.createGain(); g.gain.value = vol; src.connect(f); f.connect(g); g.connect(sfx); src.start(t0 + at);
+      };
+      if (kind === 'pair') {
+        bell(1046.5, 0, 0.34, 1.1); bell(1318.5, 0.16, 0.26, 1.0);
+        setTimeout(() => { this.coin(0.5, 1.0); this.coin(0.4, 1.12); }, 520);
+        return;
+      }
+      // 三连：低音鼓点 + 上行音阶 + 镲声 + 和弦 + 金币雨
+      const boom = ctx.createOscillator(); boom.type = 'sine'; boom.frequency.setValueAtTime(120, t0); boom.frequency.exponentialRampToValueAtTime(42, t0 + 0.5);
+      const bg = ctx.createGain(); bg.gain.setValueAtTime(0.9, t0); bg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.7);
+      boom.connect(bg); bg.connect(sfx); boom.start(t0); boom.stop(t0 + 0.75);
+      noise(0, 1.3, 5200, 0.22);
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, j) => bell(f, 0.1 + j * 0.085, 0.3, 0.9));
+      [523.25, 783.99, 1046.5, 1568].forEach((f) => bell(f, 0.62, 0.32, 1.9));
+      const sw = ctx.createOscillator(); sw.type = 'sawtooth'; sw.frequency.setValueAtTime(220, t0); sw.frequency.exponentialRampToValueAtTime(880, t0 + 0.6);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(500, t0); lp.frequency.exponentialRampToValueAtTime(5200, t0 + 0.6);
+      const sg = ctx.createGain(); sg.gain.setValueAtTime(0.0001, t0); sg.gain.exponentialRampToValueAtTime(0.14, t0 + 0.5); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.95);
+      sw.connect(lp); lp.connect(sg); sg.connect(sfx); sw.start(t0); sw.stop(t0 + 1);
+      for (let i = 0; i < 12; i++) setTimeout(() => this.coin(0.42, rnd(0.95, 1.25)), 750 + i * 85 + rnd(0, 40));
+    },
     confirm() { play('confirm', { v: 0.8 }); play(pick(['chipsStack1', 'chipsStack3']), { v: 0.75 }); },
     clear() { play('chipsHandle1', { v: 0.6, rate: 1.1 }); play('tap', { v: 0.5, rate: 0.8 }); },
     repeat() { play(pick(['chipsCollide1', 'chipsCollide2']), { v: 0.7 }); play('tap', { v: 0.5, rate: 1.2 }); },

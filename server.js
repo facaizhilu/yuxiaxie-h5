@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { WebSocketServer } = require('ws');
+const { settle } = require('./payout');
 
 const PORT = +process.env.PORT || 8790;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -64,7 +65,7 @@ const keyOf = (u) => String(u).trim().toLowerCase();
 // 图案编号已改为新顺序：旧的未结算局退款，旧历史清空（编号含义已变）
 if (db.symVer !== SYM_VER) {
   for (const u of Object.values(db.users)) {
-    if (u.cur) { u.balance += (u.cur.bets || []).reduce((a, b) => a + b, 0); delete u.cur; }
+    if (u.cur) { u.balance += [u.cur.bets, u.cur.pair, u.cur.triple].reduce((a, arr) => a + (arr || []).reduce((x, y) => x + y, 0), 0); delete u.cur; }
     u.hist = [];
   }
   db.symVer = SYM_VER; saveNow();
@@ -168,12 +169,15 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 const clients = new Set(); // {ws, user}
 const ZERO = () => [0, 0, 0, 0, 0, 0];
+// 旧版未结算局没有两连 / 三连下注数组：补齐
+function norm(cur) { if (cur) { cur.pair = cur.pair || ZERO(); cur.triple = cur.triple || ZERO(); } return cur; }
+const sumArr = (a) => a.reduce((x, y) => x + y, 0);
 function send(ws, msg) { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 function sendUser(u, msg) { const s = JSON.stringify(msg); for (const c of clients) if (c.user === u && c.ws.readyState === 1) c.ws.send(s); }
 function snapshot(u) {
-  const cur = u.cur;
+  const cur = norm(u.cur);
   return { t: 'state', now: Date.now(), me: pub(u), history: (u.hist || []).slice(0, 30), rounds: u.rounds || 0,
-    round: cur ? cur.id : db.round + 1, myBets: cur ? cur.bets : ZERO(), released: cur ? cur.released : 0,
+    round: cur ? cur.id : db.round + 1, myBets: cur ? cur.bets : ZERO(), myPair: cur ? cur.pair : ZERO(), myTriple: cur ? cur.triple : ZERO(), released: cur ? cur.released : 0,
     landed: cur ? cur.result.slice(0, cur.released) : [], online: onlineN };
 }
 
@@ -211,26 +215,37 @@ setInterval(() => { tickOnline(); broadcastOnline(); }, 60000);
 
 function placeBet(c, m) {
   const u = c.user;
-  const fail = (error) => send(c.ws, { t: 'betfail', error, balance: u.balance, myBets: u.cur ? u.cur.bets : ZERO() });
-  if (u.cur && u.cur.released > 0) return fail('骰子已放下，请等待开奖');
-  const bets = m.bets;
-  if (!bets || typeof bets !== 'object') return fail('下注数据错误');
-  const add = ZERO();
-  for (const [k, v] of Object.entries(bets)) {
-    const i = Number(k);
-    if (!Number.isInteger(i) || i < 0 || i > 5) return fail('下注数据错误');
-    if (!Number.isInteger(v) || !CHIPS.includes(v)) return fail('下注金额错误');
-    add[i] += v;
-  }
-  const total = add.reduce((a, b) => a + b, 0);
+  const cur0 = norm(u.cur);
+  const fail = (error) => send(c.ws, { t: 'betfail', error, balance: u.balance, myBets: cur0 ? cur0.bets : ZERO(), myPair: cur0 ? cur0.pair : ZERO(), myTriple: cur0 ? cur0.triple : ZERO() });
+  if (cur0 && cur0.released > 0) return fail('骰子已放下，请等待开奖');
+  // bets：普通押注；pair：两连；triple：三连（豹子）。格式均为 { 图案编号: 筹码面值 }
+  const addOf = (src) => {
+    const add = ZERO();
+    if (src == null) return add;
+    if (typeof src !== 'object') return null;
+    for (const [k, v] of Object.entries(src)) {
+      const i = Number(k);
+      if (!Number.isInteger(i) || i < 0 || i > 5) return null;
+      if (!Number.isInteger(v) || !CHIPS.includes(v)) return false;
+      add[i] += v;
+    }
+    return add;
+  };
+  if (!m.bets && !m.pair && !m.triple) return fail('下注数据错误');
+  const addB = addOf(m.bets), addP = addOf(m.pair), addT = addOf(m.triple);
+  if (addB === null || addP === null || addT === null) return fail('下注数据错误');
+  if (addB === false || addP === false || addT === false) return fail('下注金额错误');
+  const total = sumArr(addB) + sumArr(addP) + sumArr(addT);
   if (!total) return fail('请先下注');
-  const mine = u.cur ? u.cur.bets : ZERO();
-  if (total > u.balance) return fail('余额不足');
-  if (!u.cur) { db.round++; u.cur = { id: db.round, bets: mine, result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
+  if (total > u.balance) return fail('余额不足');   // 只检查余额，不设单注 / 总额上限
+  if (!u.cur) { db.round++; u.cur = { id: db.round, bets: ZERO(), pair: ZERO(), triple: ZERO(), result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
+  const cur = norm(u.cur);
   u.balance -= total;
-  add.forEach((v, i) => { mine[i] += v; });
+  addB.forEach((v, i) => { cur.bets[i] += v; });
+  addP.forEach((v, i) => { cur.pair[i] += v; });
+  addT.forEach((v, i) => { cur.triple[i] += v; });
   save();
-  sendUser(u, { t: 'betok', balance: u.balance, myBets: mine, total, round: u.cur.id });
+  sendUser(u, { t: 'betok', balance: u.balance, myBets: cur.bets, myPair: cur.pair, myTriple: cur.triple, total, round: cur.id });
 }
 
 // 单次拉绳：木板翻下，三颗骰子一起落下，立即结算。未下注时（倒计时自动拉绳）也开一局，仅展示结果。
@@ -238,33 +253,32 @@ function pull(c) {
   const u = c.user, now = Date.now();
   if (u.lastPull && now - u.lastPull < 1500) return send(c.ws, { t: 'pullfail', error: '请稍候' });
   u.lastPull = now;
-  let cur = u.cur;
-  if (!cur) { db.round++; cur = { id: db.round, bets: ZERO(), result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
+  let cur = norm(u.cur);
+  if (!cur) { db.round++; cur = { id: db.round, bets: ZERO(), pair: ZERO(), triple: ZERO(), result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
   const from = cur.released || 0, drops = [];
   for (let i = from; i < 3; i++) drops.push({ i, s: cur.result[i] });
   cur.released = 3;
-  const r = cur.result, cnt = ZERO();
-  r.forEach((s) => cnt[s]++);
-  let win = 0, bet = 0;
-  cur.bets.forEach((b, i) => { bet += b; if (b && cnt[i]) win += b * (1 + cnt[i]); });
+  const r = cur.result;
+  const st = settle(cur.bets, cur.pair, cur.triple, r);   // 普通 1:1 含本金；两连 ×10（恰好 2 次）；三连 ×20（3 次）
+  const cnt = st.cnt, win = st.win, bet = st.bet;
   u.balance += win;
   u.hist = [r, ...(u.hist || [])].slice(0, 30);
   u.rounds = (u.rounds || 0) + 1;
   const id = cur.id; delete u.cur; save();
-  sendUser(u, { t: 'drop', drops, done: true, round: id, result: r, counts: cnt, myWin: win, myBet: bet, balance: u.balance, bets: cur.bets });
+  sendUser(u, { t: 'drop', drops, done: true, round: id, result: r, counts: cnt, myWin: win, myBet: bet, mainWin: st.mainWin, pairWin: st.pairWin, tripleWin: st.tripleWin, balance: u.balance, bets: cur.bets, pairBets: cur.pair, tripleBets: cur.triple });
 }
 
 
 function cancelBets(c) {
-  const u = c.user, cur = u.cur;
+  const u = c.user, cur = norm(u.cur);
   const fail = (error) => send(c.ws, { t: 'cancelfail', error, balance: u.balance });
-  if (!cur || !cur.bets.some(Boolean)) return fail('没有可取消的下注');
+  if (!cur || !(cur.bets.some(Boolean) || cur.pair.some(Boolean) || cur.triple.some(Boolean))) return fail('没有可取消的下注');
   if (cur.released > 0) return fail('骰子已放下，无法取消');
-  const refund = cur.bets.reduce((a, b) => a + b, 0);
+  const refund = sumArr(cur.bets) + sumArr(cur.pair) + sumArr(cur.triple);   // 普通 + 两连 + 三连 全部退还
   u.balance += refund;
   delete u.cur;
   save();
-  sendUser(u, { t: 'cancelok', balance: u.balance, refund, myBets: ZERO() });
+  sendUser(u, { t: 'cancelok', balance: u.balance, refund, myBets: ZERO(), myPair: ZERO(), myTriple: ZERO() });
 }
 
 server.listen(PORT, () => { console.log(`鱼虾蟹 server on :${PORT}`); });

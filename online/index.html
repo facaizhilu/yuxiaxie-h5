@@ -117,7 +117,16 @@
 <div id="sheet" class="sheet" hidden><div class="sheet-box"><button class="sheet-x" id="sheetX">✕</button><div id="sheetBody"></div></div></div>
 <div class="result-overlay" id="resultOverlay" hidden>
   <div class="win3d" id="win3d"></div>
+  <div class="bao" id="bao" hidden><i></i><b></b><em></em></div>
   <div class="result-pop" id="resultPop"></div>
+</div>
+<!-- 两连 / 三连中奖大特写：金额连续跳动累加 -->
+<div class="bigwin" id="bigwin" hidden>
+  <div class="bw-coins" id="bwCoins"></div>
+  <div class="bw-medals" id="bwMedals"></div>
+  <div class="bw-title" id="bwTitle"><i></i><b></b><em></em></div>
+  <div class="bw-roll">+<span id="bwNum" class="jitter">0</span></div>
+  <div class="bw-sub" id="bwSub"></div>
 </div>
 <div id="toast"></div>
 <script src="/o/sound.js?v=__V__"></script>
