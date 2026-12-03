@@ -44,6 +44,7 @@ const preload = (src) => new Promise((res) => { const im = new Image(); im.onloa
 const imgsPromise = Promise.all([
   ...SYMS.map((_, i) => preload(IMG(i))), ...SYMS.map((_, i) => preload(ICON(i))),
   ...[0, 1, 2].flatMap((d) => SYMS.map((_, i) => preload(FACEIMG(d, i)))),
+  ...[2, 3, 4, 5].map((n) => preload(`/o/img/stack-m-${n}.webp`)), ...[2, 3].map((n) => preload(`/o/img/stack-s-${n}.webp`)), preload('/o/img/coin.webp'),
 ]);
 
 // ================= 防 iOS 缩放 / 版本检查 =================
