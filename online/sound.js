@@ -197,7 +197,42 @@ window.SND = (function () {
     notch(lv) { play('tick', { v: lv === 2 ? 0.8 : 0.5, rate: lv === 2 ? 0.75 : 1.1 }); if (lv === 2) play('chipsHandle1', { v: 0.4, rate: 0.7 }); },
     beep(n) { play('tick', { v: 1, rate: n <= 1 ? 0.72 : 0.95 }); play('hit', { v: 0.22, rate: 1.9 }); },   // 最后 5 秒倒数
     ropeBack() { play('chipsCollide1', { v: 0.3, rate: 0.6 }); },
-    release() { duck(0.45, 0.15); play('lock', { v: 0.9, rate: 1.15 }); play('hit', { v: 0.35, rate: 1.6, at: 0.02 }); },
+    ropePull() {   // 拉绳吱呀 + 木板翻落闷响（自动/手动共用）
+      init(); if (!ctx) return;
+      if (ctx.state !== 'running') { try { ctx.resume(); } catch (_) {} }
+      if (muted || ctx.state !== 'running') return;
+      const now = ctx.currentTime, sr = ctx.sampleRate, dur = 0.42;
+      const buf = ctx.createBuffer(1, Math.floor(sr * dur), sr), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) {
+        const t = i / sr, env = Math.pow(Math.sin(Math.PI * t / dur), 0.7);
+        d[i] = (Math.random() * 2 - 1) * env * 0.9;
+      }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+      bp.frequency.setValueAtTime(820, now); bp.frequency.exponentialRampToValueAtTime(160, now + dur);
+      const g = ctx.createGain(); g.gain.value = 0.85;
+      src.connect(bp); bp.connect(g); g.connect(sfx); src.start(now);
+      // 低沉纤维摩擦
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(140, now); o.frequency.exponentialRampToValueAtTime(55, now + 0.35);
+      const og = ctx.createGain(); og.gain.setValueAtTime(0.18, now); og.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      o.connect(og); og.connect(sfx); o.start(now); o.stop(now + 0.4);
+    },
+    plankThunk() {
+      init(); if (!ctx) return;
+      if (ctx.state !== 'running') { try { ctx.resume(); } catch (_) {} }
+      if (muted || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      const hit = (at, f, v, typ, dec) => {
+        const o = ctx.createOscillator(); o.type = typ; o.frequency.setValueAtTime(f, now + at);
+        o.frequency.exponentialRampToValueAtTime(Math.max(30, f * 0.45), now + at + dec);
+        const g = ctx.createGain(); g.gain.setValueAtTime(v, now + at); g.gain.exponentialRampToValueAtTime(0.001, now + at + dec);
+        o.connect(g); g.connect(sfx); o.start(now + at); o.stop(now + at + dec + 0.02);
+      };
+      hit(0, 110, 0.95, 'triangle', 0.22);
+      hit(0.02, 62, 0.8, 'sine', 0.28);
+      hit(0.05, 190, 0.3, 'triangle', 0.12);
+    },
+    release() { duck(0.45, 0.15); this.plankThunk(); play('lock', { v: 0.55, rate: 1.05, at: 0.04 }); play('hit', { v: 0.28, rate: 1.4, at: 0.02 }); },
     rollDie(pan) { play(pick(['dieShuffle1', 'dieShuffle2']), { v: 0.6, pan, rate: rnd(1, 1.2) }); play(pick(['diceThrow1', 'diceThrow2']), { v: 0.45, pan, at: 0.35, rate: rnd(0.95, 1.15) }); },
     bounce(st, pan) {
       play('hit', { v: Math.min(1, 0.3 + st * 0.7), pan, rate: rnd(0.85, 1.1) });

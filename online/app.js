@@ -11,8 +11,7 @@ const SYMS = [
   { id: 'elephant', short: '象', name: '吉祥象' },
 ];
 const IMG = (i) => `/o/img/m-${SYMS[i].id}.webp?v=${window.__V}`;
-// 押注格在壁画底板图上的位置（%：left, top, width, height）
-const CELLS = [[5.4, 6.6, 29.6, 45.2], [35.3, 6.6, 28.6, 45.2], [64.2, 6.6, 30.4, 45.2], [5.4, 52.6, 29.6, 41], [35.3, 52.6, 28.6, 41], [64.2, 52.6, 30.4, 41]];
+// 押注格改为 CSS 2×3 等分矩形，不再用壁画底板图定位
 const CHIPS = [
   { v: 10000, c: '#4d72d6' },
   { v: 20000, c: '#9a7a3c' },
@@ -273,13 +272,15 @@ $('#switchUser').addEventListener('click', () => logout());
 
 // ================= 大厅构建 =================
 const board = $('#board');
-board.innerHTML = SYMS.map((s, i) => { const c = CELLS[i]; return `
-  <button class="ped" data-i="${i}" aria-label="${s.name}" style="left:${c[0]}%;top:${c[1]}%;width:${c[2]}%;height:${c[3]}%">
+board.innerHTML = SYMS.map((s, i) => `
+  <button class="ped" data-i="${i}" aria-label="${s.name}">
+    <img class="fig" src="${IMG(i)}" alt="">
+    <span class="nm">${s.name}</span>
     <div class="pool" id="pool${i}"></div>
     <div class="mine" id="mine${i}"></div>
     <div class="stack" id="stack${i}"></div>
     <div class="badge" id="badge${i}"></div>
-  </button>`; }).join('');
+  </button>`).join('');
 const peds = [...board.querySelectorAll('.ped')];
 $('#chips').innerHTML = CHIPS.map((c) => `<button class="chip${c.v === S.chip ? ' sel' : ''}" data-v="${c.v}" style="--c:${c.c}">${fmt(c.v)}</button>`).join('');
 
@@ -721,8 +722,9 @@ function endDrag(e) {
   if (lv && canPull()) doPull(); else armHint();
 }
 ropeEl.addEventListener('pointerup', endDrag); ropeEl.addEventListener('pointercancel', endDrag);
-function doPull() {
+function doPull(fromAuto) {
   if (!ws || ws.readyState !== 1) { toast('网络连接中，请稍候'); return false; }
+  if (!fromAuto && SND.ropePull) SND.ropePull();
   pulling = true; stopCountdown(); ws.send(JSON.stringify({ t: 'pull' })); return true;
 }
 // 倒计时到 0：自动拉绳（未下注也开一局，只展示结果）
@@ -730,8 +732,9 @@ function autoPull() {
   if (pulling || S.phase !== 'bet' || drag || S.inflight) return;
   if (!ws || ws.readyState !== 1) return;
   hideHint();
-  const t0 = performance.now(), to = Math.min(G.D, 60);
-  const f = (n) => { const k = Math.min(1, (n - t0) / 180); G.drag = to * k * k; drawRope(); if (k < 1) requestAnimationFrame(f); else { ropeSpring(); doPull(); } };
+  if (SND.ropePull) SND.ropePull();
+  const t0 = performance.now(), to = Math.max(G.D * 0.92, Math.min(G.D, 160));
+  const f = (n) => { const k = Math.min(1, (n - t0) / 520); G.drag = to * k * k; drawRope(); if (k < 1) requestAnimationFrame(f); else { ropeSpring(); doPull(true); } };
   SND.notch(2); requestAnimationFrame(f);
 }
 window.__pull = () => { if (canPull()) { SND.ropeBack(); doPull(); } };   // 调试 / 自动化测试用
@@ -809,6 +812,7 @@ function showResult(m) {
   S.phase = 'show'; pulling = false;
   SND.reveal();
   stageEl.classList.add('showing');
+  const ov = $('#resultOverlay'); if (ov) ov.hidden = false;
   $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
   retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
   peds.forEach((t, i) => { if (cnt[i]) { t.classList.add('win'); $('#badge' + i).textContent = '×' + cnt[i]; } else t.classList.add('dim'); });
@@ -829,6 +833,7 @@ function resetRound() {
   S.phase = 'bet'; S.released = 0; S.mine = {}; pulling = false; pendingSettle = null;
   peds.forEach((t) => t.classList.remove('win', 'dim')); board.classList.remove('locked');
   stageEl.classList.remove('showing');
+  const ov = $('#resultOverlay'); if (ov) ov.hidden = true;
   $('#win3d').classList.remove('go'); $('#win3d').innerHTML = ''; $('#ring').classList.remove('hot'); $('#resultPop').classList.remove('go');
   randomFaces(); raisePlank();
   D.forEach((d) => { d.state = 'held'; place(d); retrigger(d.el, 'back'); });
