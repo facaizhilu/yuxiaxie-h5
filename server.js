@@ -236,11 +236,13 @@ function placeBet(c, m) {
   if (addB === null || addP === null || addT === null) return fail('下注数据错误');
   if (addB === false || addP === false || addT === false) return fail('下注金额错误');
   const total = sumArr(addB) + sumArr(addP) + sumArr(addT);
-  if (!total) return fail('请先下注');
+  if (!Number.isInteger(total) || total <= 0) return fail('请先下注');
   if (total > u.balance) return fail('余额不足');   // 只检查余额，不设单注 / 总额上限
   if (!u.cur) { db.round++; u.cur = { id: db.round, bets: ZERO(), pair: ZERO(), triple: ZERO(), result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
   const cur = norm(u.cur);
+  if ((cur.released || 0) > 0) return fail('骰子已放下，请等待开奖');
   u.balance -= total;
+  if (u.balance < 0) { u.balance += total; return fail('余额不足'); }
   addB.forEach((v, i) => { cur.bets[i] += v; });
   addP.forEach((v, i) => { cur.pair[i] += v; });
   addT.forEach((v, i) => { cur.triple[i] += v; });
@@ -251,9 +253,11 @@ function placeBet(c, m) {
 // 单次拉绳：木板翻下，三颗骰子一起落下，立即结算。未下注时（倒计时自动拉绳）也开一局，仅展示结果。
 function pull(c) {
   const u = c.user, now = Date.now();
+  let cur = norm(u.cur);
+  if (cur && (cur.released || 0) >= 3) return;                       // 本局已拉过，忽略重复拉绳
+  if (!cur && u.settledAt && now - u.settledAt < 12000) return;       // 结算后短时间内的重复拉绳，不再新开空局
   if (u.lastPull && now - u.lastPull < 1500) return send(c.ws, { t: 'pullfail', error: '请稍候' });
   u.lastPull = now;
-  let cur = norm(u.cur);
   if (!cur) { db.round++; cur = { id: db.round, bets: ZERO(), pair: ZERO(), triple: ZERO(), result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
   const from = cur.released || 0, drops = [];
   for (let i = from; i < 3; i++) drops.push({ i, s: cur.result[i] });
@@ -264,7 +268,7 @@ function pull(c) {
   u.balance += win;
   u.hist = [r, ...(u.hist || [])].slice(0, 30);
   u.rounds = (u.rounds || 0) + 1;
-  const id = cur.id; delete u.cur; save();
+  const id = cur.id; delete u.cur; u.settledAt = now; save();
   sendUser(u, { t: 'drop', drops, done: true, round: id, result: r, counts: cnt, myWin: win, myBet: bet, mainWin: st.mainWin, pairWin: st.pairWin, tripleWin: st.tripleWin, balance: u.balance, bets: cur.bets, pairBets: cur.pair, tripleBets: cur.triple });
 }
 
