@@ -14,7 +14,6 @@ const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const START_BAL = 10000;
 const CHIPS = [10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000];
-const MAX_BET_PER_ROUND = 100000000;
 // 六种图案（壁画风，2×3 押注顺序）：孔雀、虎、天马 / 兔、鲤、象
 const SYM_NAMES = ['孔雀', '虎', '天马', '兔', '鲤', '象'];
 const SYM_VER = 2;
@@ -226,7 +225,6 @@ function placeBet(c, m) {
   const total = add.reduce((a, b) => a + b, 0);
   if (!total) return fail('请先下注');
   const mine = u.cur ? u.cur.bets : ZERO();
-  if (mine.reduce((a, b) => a + b, 0) + total > MAX_BET_PER_ROUND) return fail('超过单局下注上限');
   if (total > u.balance) return fail('余额不足');
   if (!u.cur) { db.round++; u.cur = { id: db.round, bets: mine, result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }
   u.balance -= total;

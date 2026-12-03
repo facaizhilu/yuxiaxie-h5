@@ -12,7 +12,7 @@ const SYMS = [
 ];
 const IMG = (i) => `/o/img/m-${SYMS[i].id}.webp?v=${window.__V}`;
 // 押注格在壁画底板图上的位置（%：left, top, width, height）
-const CELLS = [[11.7, 8.6, 25.2, 39.6], [36.9, 8.6, 25.1, 39.6], [62, 8.6, 26.1, 39.6], [6.2, 48.4, 29.2, 41.8], [35.4, 48.4, 28.1, 41.8], [63.5, 48.4, 30.3, 41.8]];
+const CELLS = [[5.4, 6.6, 29.6, 45.2], [35.3, 6.6, 28.6, 45.2], [64.2, 6.6, 30.4, 45.2], [5.4, 52.6, 29.6, 41], [35.3, 52.6, 28.6, 41], [64.2, 52.6, 30.4, 41]];
 const CHIPS = [
   { v: 10000, c: '#4d72d6' },
   { v: 20000, c: '#9a7a3c' },
@@ -284,23 +284,32 @@ const peds = [...board.querySelectorAll('.ped')];
 $('#chips').innerHTML = CHIPS.map((c) => `<button class="chip${c.v === S.chip ? ' sel' : ''}" data-v="${c.v}" style="--c:${c.c}">${fmt(c.v)}</button>`).join('');
 
 function renderBalance(bump) { $('#balance').textContent = fmt(S.balance); if (bump) retrigger($('.bal'), 'bump'); }
+function renderStack(i) {
+  const total = (S.mine[i] || 0) + (S.pool[i] || 0), el = $('#stack' + i);
+  if (!el) return;
+  let left = total, k = 0, html = '';
+  for (let c = CHIPS.length - 1; c >= 0 && k < 9; c--) {
+    while (left >= CHIPS[c].v && k < 9) {
+      html += `<i style="bottom:${k * 6}px;--cc:${CHIPS[c].c}"></i>`;
+      left -= CHIPS[c].v; k++;
+    }
+  }
+  el.innerHTML = html;
+}
 function renderPed(i) {
   const m = S.mine[i] || 0, el = $('#mine' + i);
   el.classList.toggle('on', !!m);
   el.innerHTML = m ? fmt(m) : '';
-  peds[i].classList.toggle('has', !!m);
-  let left = m, k = 0, html = '';
-  for (let c = CHIPS.length - 1; c >= 0 && k < 5; c--) while (left >= CHIPS[c].v && k < 5) {
-    const col = CHIPS[c].c;
-    html += `<i style="bottom:${k * 4}px;--cc:${col}"></i>`; left -= CHIPS[c].v; k++;
-  }
-  $('#stack' + i).innerHTML = html;
+  peds[i].classList.toggle('has', !!(m || S.pool[i]));
+  renderStack(i);
 }
 function renderPool(i) {
   const v = S.pool[i] || 0, el = $('#pool' + i);
   if (!el) return;
   el.textContent = v ? fmt(v) : '';
   el.classList.toggle('on', !!v);
+  peds[i].classList.toggle('has', !!(v || S.mine[i]));
+  renderStack(i);
 }
 function renderPools() { SYMS.forEach((_, i) => renderPool(i)); }
 function renderAll() { SYMS.forEach((_, i) => renderPed(i)); renderPools(); renderBalance(); }
@@ -309,13 +318,103 @@ function setRound(n) { S.round = n; $('#round').textContent = `第 ${n} 局`; }
 function setOnline(n) { const el = $('#onlineN'); if (el && n) el.textContent = n; }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1600); }
-function flyChip(from, to) {
-  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), el = document.createElement('div');
-  const col = (from && getComputedStyle(from).getPropertyValue('--c').trim()) || '#4d72d6';
-  el.className = 'fly-chip'; el.style.cssText = `left:${a.left + a.width / 2 - 12}px;top:${a.top + a.height / 2 - 12}px;background:radial-gradient(circle,#06121e 35%,${col} 36%);color:${col}`;
+let flyN = 0;
+function flyChip(from, to, col) {
+  if (!to || flyN >= 10) return;
+  const box = to.getBoundingClientRect();
+  const st = to.querySelector && to.querySelector('.stack');
+  const dest = (st && st.getBoundingClientRect().width) ? st.getBoundingClientRect() : box;
+  const tx = dest.left + dest.width / 2, ty = dest.top + dest.height * 0.25;
+  let sx, sy;
+  if (from && from.getBoundingClientRect) {
+    const a = from.getBoundingClientRect();
+    sx = a.left + a.width / 2; sy = a.top + a.height / 2;
+    col = col || getComputedStyle(from).getPropertyValue('--c').trim() || '#d4a24a';
+  } else {
+    sx = tx + (Math.random() * 140 - 70);
+    sy = Math.max(-20, box.top - 70 - Math.random() * 50);
+    col = col || '#d4a24a';
+  }
+  const el = document.createElement('div');
+  el.className = 'fly-chip';
+  el.style.cssText = `left:${sx - 13}px;top:${sy - 13}px;--c:${col}`;
   document.body.appendChild(el);
-  const dx = b.left + b.width / 2 - (a.left + a.width / 2) + (Math.random() * 30 - 15), dy = b.top + b.height * 0.45 - (a.top + a.height / 2);
-  el.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${dx * 0.5}px,${dy * 0.5 - 40}px) scale(1.1)`, opacity: 1, offset: 0.5 }, { transform: `translate(${dx}px,${dy}px) scale(.7)`, opacity: 0.2 }], { duration: 380, easing: 'cubic-bezier(.3,.7,.4,1)' }).onfinish = () => el.remove();
+  flyN++;
+  const dx = tx - sx, dy = ty - sy;
+  el.animate([
+    { transform: 'translate(0,0) scale(.8)', opacity: 1 },
+    { transform: `translate(${dx * 0.42}px,${dy * 0.35 - 26}px) scale(1.2) rotate(70deg)`, opacity: 1, offset: 0.38 },
+    { transform: `translate(${dx}px,${dy}px) scale(.4)`, opacity: 0.9 }
+  ], { duration: 280, easing: 'cubic-bezier(.12,.75,.2,1)' }).onfinish = () => { el.remove(); flyN--; };
+}
+function flyChipXY(sx, sy, tx, ty, col, ms) {
+  if (flyN >= 16) return;
+  const el = document.createElement('div');
+  el.className = 'fly-chip'; el.style.cssText = `left:${sx - 13}px;top:${sy - 13}px;--c:${col || '#d4a24a'}`;
+  document.body.appendChild(el); flyN++;
+  const dx = tx - sx, dy = ty - sy;
+  el.animate([
+    { transform: 'translate(0,0) scale(.9)', opacity: 1 },
+    { transform: `translate(${dx * 0.4}px,${dy * 0.38 - 18}px) scale(1.15) rotate(-55deg)`, opacity: 1, offset: 0.4 },
+    { transform: `translate(${dx}px,${dy}px) scale(.35)`, opacity: 0.65 }
+  ], { duration: ms || 420, easing: 'cubic-bezier(.2,.7,.2,1)' }).onfinish = () => { el.remove(); flyN--; };
+}
+function rollNum(el, from, to, ms, prefix) {
+  if (!el) return;
+  const t0 = performance.now(), pre = prefix || '';
+  const step = (n) => {
+    const k = Math.min(1, (n - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = pre + fmt(Math.round(from + (to - from) * e));
+    if (k < 1) requestAnimationFrame(step); else el.textContent = pre + fmt(to);
+  };
+  requestAnimationFrame(step);
+}
+function popPayout(cell, amount, kind) {
+  const b = cell.getBoundingClientRect(), el = document.createElement('div');
+  el.className = 'pay-float' + (kind === 'me' ? ' me' : '');
+  el.textContent = '+0';
+  el.style.cssText = `left:${b.left + b.width / 2 + (kind === 'me' ? 14 : -14)}px;top:${b.top + 6}px`;
+  document.body.appendChild(el);
+  rollNum(el, 0, amount, 680, '+');
+  el.animate([
+    { transform: 'translate(-50%,0) scale(.5)', opacity: 0 },
+    { transform: 'translate(-50%,-12px) scale(1.16)', opacity: 1, offset: 0.16 },
+    { transform: 'translate(-50%,-32px) scale(1)', opacity: 1, offset: 0.36 },
+    { transform: 'translate(-50%,-70px) scale(1)', opacity: 1, offset: 0.78 },
+    { transform: 'translate(-50%,-92px) scale(.9)', opacity: 0 }
+  ], { duration: 1450, easing: 'cubic-bezier(.2,.7,.2,1)' }).onfinish = () => el.remove();
+}
+function chipColor(v) {
+  for (let c = CHIPS.length - 1; c >= 0; c--) if (v >= CHIPS[c].v) return CHIPS[c].c;
+  return CHIPS[0].c;
+}
+// 中奖派彩：金币从格子飞向机器人（上方离屏）或玩家余额，并弹出滚动的 +金额
+function payoutAnim(mine, pool, cnt, prevBal, newBal, playerWin) {
+  const balEl = $('#balance');
+  (cnt || []).forEach((c, i) => {
+    if (!c) return;
+    const cell = peds[i], box = cell.getBoundingClientRect();
+    const sx = box.left + box.width * 0.72, sy = box.top + box.height * 0.55;
+    const botWin = (pool[i] || 0) * (1 + c), myWinC = (mine[i] || 0) * (1 + c);
+    if (botWin > 0) {
+      popPayout(cell, botWin, 'bot');
+      const n = Math.min(4, 2 + (c > 1 ? 1 : 0));
+      for (let k = 0; k < n; k++) setTimeout(() => flyChipXY(sx + Math.random() * 16 - 8, sy + Math.random() * 8 - 4, sx + Math.random() * 90 - 45, -28 - Math.random() * 36, chipColor(pool[i]), 400 + k * 20), k * 45);
+    }
+    if (myWinC > 0 && balEl) {
+      popPayout(cell, myWinC, 'me');
+      const dest = balEl.getBoundingClientRect();
+      const n = Math.min(4, 2 + (c > 1 ? 1 : 0));
+      for (let k = 0; k < n; k++) setTimeout(() => flyChipXY(sx + Math.random() * 16 - 8, sy, dest.left + dest.width / 2, dest.top + dest.height / 2, chipColor(mine[i]), 500), 30 + k * 50);
+    }
+  });
+  if (playerWin > 0 && balEl) {
+    balEl.textContent = fmt(prevBal);
+    rollNum(balEl, prevBal, newBal, 820);
+    retrigger($('.bal'), 'bump');
+    $('.bal').classList.add('win-glow');
+    setTimeout(() => { const b = $('.bal'); if (b) b.classList.remove('win-glow'); }, 1300);
+  }
 }
 
 // ================= 下注操作 =================
@@ -494,10 +593,18 @@ function plan(d) {
   let v = g * tFall * BOUNCE; const segs = [];
   let t = tFall;
   for (let k = 0; k < NB; k++) { const dur = 2 * v / g; segs.push({ t0: t, dur, v }); t += dur; v *= BOUNCE; }
-  return { g, tFall, segs, T: t + 0.12 };
+  const tSettle = 0.42 + Math.random() * 0.1;   // 落地后再翻约半圈，减速停稳
+  return { g, tFall, segs, tStop: t, T: t + tSettle };
+}
+function rotEase(d, t) {   // 弹跳阶段完成大部分旋转，落地后再翻 180° 并减速
+  const P = d.plan, eStop = (d.spin - 180) / d.spin;
+  if (t >= P.T) return 1;
+  if (t <= P.tStop) return eStop * (1 - Math.pow(1 - t / P.tStop, 1.8));
+  const u = (t - P.tStop) / (P.T - P.tStop);
+  return eStop + (1 - eStop) * (1 - Math.pow(1 - u, 2.5));
 }
 function motion(d, t) {
-  const P = d.plan, p = Math.max(0, Math.min(1, t / P.T));
+  const P = d.plan;
   let y, seg = 0, xs;
   if (t < P.tFall) { y = G.holdY + 0.5 * P.g * t * t; xs = 0.55 * (t / P.tFall); }
   else {
@@ -507,14 +614,27 @@ function motion(d, t) {
       if (t >= s.t0) seg = k + 1;
       if (t >= s.t0 && t < s.t0 + s.dur) { const u = t - s.t0; y = d.ly - (s.v * u - 0.5 * P.g * u * u); }
     }
-    if (t >= P.T) seg = NB + 1;
-    xs = 0.55 + 0.45 * (1 - Math.pow(1 - Math.min(1, (t - P.tFall) / (P.T - P.tFall)), 2));
+    if (t >= P.tStop) seg = NB + 1;
+    if (t >= P.T) seg = NB + 2;
+    xs = 0.55 + 0.45 * (1 - Math.pow(1 - Math.min(1, (t - P.tFall) / Math.max(0.01, P.tStop - P.tFall)), 2));
   }
   const x = G.hx[d.i] + (d.lx - G.hx[d.i]) * xs;
-  const e = 1 - Math.pow(1 - p, 2.1);
+  const e = rotEase(d, t);
   const sc = 1 + 0.16 * Math.min(1, t / P.tFall);
   const q = qm(slerp(d.q0, d.q1, e), qa(d.sax[0], d.sax[1], d.sax[2], d.spin * e));
   return { tr: tq(x, y, sc, q), seg, x, y };
+}
+// 托盘内随机落点：按旋转后的实际占位保证间距 ≥ 0.3 倍骰宽，不贴齐、不相交
+function placeLandings() {
+  const size = G.ds * 1.16, mid = G.W / 2;
+  const yaw = [0, 1, 2].map(() => (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 18));
+  const half = yaw.map((y) => (Math.abs(Math.cos(y * Math.PI / 180)) + Math.abs(Math.sin(y * Math.PI / 180))) * size / 2);
+  const g1 = half[0] + half[1] + size * (0.32 + Math.random() * 0.2);
+  const g2 = half[1] + half[2] + size * (0.32 + Math.random() * 0.2);
+  let left = mid - (g1 + g2) / 2 + (Math.random() - 0.5) * size * 0.3;
+  left = Math.max(half[0] + 8, Math.min(G.W - half[2] - 8 - g1 - g2, left));
+  const xs = [left, left + g1, left + g1 + g2];
+  return [0, 1, 2].map((i) => [xs[i], G.landY + (Math.random() - 0.5) * 14, yaw[i]]);
 }
 let rafOn = false;
 function loop() {
@@ -545,18 +665,21 @@ function rollDie(i, sym, delay) {
   const d = D[i], sg = Math.random() < 0.5 ? -1 : 1;
   const start = d.face;                                   // 当前朝前的面；结果面最终朝上
   d.face = FACES[PERM[i].indexOf(sym)];
+  const lx = d.lx, ly = d.ly;
   Object.assign(d, { state: 'roll', seg: 0, t0: performance.now() / 1000 + delay, sym, startFace: start,
-    lx: G.lx[i] + (Math.random() - 0.5) * G.W * 0.05, ly: G.landY + (i === 1 ? 0.02 : -0.01) * G.H + (Math.random() - 0.5) * G.H * 0.02,
-    yawF: sg * (12 + Math.random() * 22) });
-  d.q0 = qOf(0, -90, 0, start); d.q1 = qOf(d.yawF, 0, 0, d.face);
+    lx, ly, yawF: d.yawP != null ? d.yawP : sg * (8 + Math.random() * 18) });
+  d.q0 = qOf(0, -90, 0, start); d.q1 = qOf(d.yawF, 0, 0, d.face);   // 停稳：只绕竖直轴偏转，结果面朝上、底面平贴
   const ay = (Math.random() - 0.5) * 0.6, az = (Math.random() - 0.5) * 0.8, n = Math.hypot(1, ay, az);
-  d.sax = [1 / n, ay / n, az / n]; d.spin = 720 * (Math.random() < 0.3 ? 2 : 1);
+  d.sax = [1 / n, ay / n, az / n]; d.spin = 720 * (Math.random() < 0.3 ? 2 : 1) + 180;
   d.plan = plan(d);
   setTimeout(() => SND.rollDie((G.hx[i] / G.W - 0.5) * 1.2), delay * 1000);
   if (!rafOn) { rafOn = true; requestAnimationFrame(loop); }
 }
 function landInstant(i, sym) {
-  const d = D[i]; d.face = FACES[PERM[i].indexOf(sym)]; d.state = 'landed'; d.lx = G.lx[i]; d.ly = G.landY; d.yawF = 20; d.sym = sym; place(d);
+  const d = D[i]; d.face = FACES[PERM[i].indexOf(sym)]; d.state = 'landed'; d.sym = sym;
+  if (d.lx == null) { const p = placeLandings(); D.forEach((x, k) => { x.lx = p[k][0]; x.ly = p[k][1]; x.yawF = p[k][2]; }); }
+  if (d.yawF == null) d.yawF = (i ? 1 : -1) * (18 + i * 16);
+  place(d);
 }
 let pendingSettle = null;
 function dieDone() {
@@ -651,7 +774,9 @@ function startBots(reset) {
       const n = 1 + (Math.random() < 0.28 ? 1 : 0);
       for (let k = 0; k < n; k++) {
         const i = Math.floor(Math.random() * 6);
-        S.pool[i] = (S.pool[i] || 0) + botChip();
+        const v = botChip(), ch = CHIPS.find((c) => c.v === v);
+        S.pool[i] = (S.pool[i] || 0) + v;
+        flyChip(null, peds[i], ch ? ch.c : '#d4a24a');
         renderPool(i);
       }
       next();
@@ -674,22 +799,26 @@ function tickCd() {
 function onDrop(m) {
   hideHint(); stopCountdown(); SND.release(); flipPlank();
   S.phase = 'drop'; board.classList.add('locked');
+  placeLandings().forEach((p, i) => { D[i].lx = p[0]; D[i].ly = p[1]; D[i].yawP = p[2]; });
   m.drops.forEach((d, k) => { S.released = Math.max(S.released, d.i + 1); rollDie(d.i, d.s, 0.06 + k * 0.012); });
   if (m.done) pendingSettle = m;
 }
 function showResult(m) {
   const r = m.result, cnt = m.counts;
+  const prevBal = S.balance, mineSnap = { ...S.mine }, poolSnap = (S.pool || []).slice();
   S.phase = 'show'; pulling = false;
   SND.reveal();
+  stageEl.classList.add('showing');
   $('#win3d').innerHTML = r.map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
   retrigger($('#win3d'), 'go'); $('#ring').classList.add('hot');
   peds.forEach((t, i) => { if (cnt[i]) { t.classList.add('win'); $('#badge' + i).textContent = '×' + cnt[i]; } else t.classList.add('dim'); });
   S.balance = m.balance; S.mine = toObj(m.bets);
   const win = m.myWin, bet = m.myBet, pop = $('#resultPop');
-  if (win > 0) { renderBalance(true); pop.className = 'result-pop win'; pop.innerHTML = `+${fmt(win)}`; SND.win(win - bet >= bet * 2 || win >= 10000); }
+  if (win > 0) { pop.className = 'result-pop win'; pop.innerHTML = `+${fmt(win)}`; SND.win(win - bet >= bet * 2 || win >= 10000); }
   else if (bet > 0) { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未中奖'; SND.lose(); }
   else { renderBalance(); pop.className = 'result-pop lose'; pop.innerHTML = '本局未下注'; }
   retrigger(pop, 'go');
+  payoutAnim(mineSnap, poolSnap, cnt, prevBal, m.balance, win);
   if (bet > 0) { S.lastBets = { ...S.mine }; localStorage.setItem('yxx_last', JSON.stringify(S.lastBets)); }
   S.history.unshift(r); S.rounds = (S.rounds || 0) + 1;
   clearTimeout(resetT); resetT = setTimeout(resetRound, 5200);
@@ -699,6 +828,7 @@ function resetRound() {
   clearTimeout(resetT);
   S.phase = 'bet'; S.released = 0; S.mine = {}; pulling = false; pendingSettle = null;
   peds.forEach((t) => t.classList.remove('win', 'dim')); board.classList.remove('locked');
+  stageEl.classList.remove('showing');
   $('#win3d').classList.remove('go'); $('#win3d').innerHTML = ''; $('#ring').classList.remove('hot'); $('#resultPop').classList.remove('go');
   randomFaces(); raisePlank();
   D.forEach((d) => { d.state = 'held'; place(d); retrigger(d.el, 'back'); });
