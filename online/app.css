@@ -381,9 +381,9 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
 /* 拉绳：从横杠最右端竖直垂下，可拖动把手 */
 .rope{position:absolute;z-index:12;right:12px;width:44px;cursor:grab;touch-action:none}
 .rope:active{cursor:grabbing}
-.rope-line{position:absolute;left:50%;top:0;bottom:12px;width:6px;margin-left:-3px;border-radius:3px;
+.rope-line{position:absolute;left:50%;top:0;bottom:12px;width:6px;margin-left:-3px;border-radius:3px;transform-origin:50% 0;will-change:transform;
   background:repeating-linear-gradient(170deg,rgba(90,58,16,.55) 0 2px,transparent 2px 5px),linear-gradient(90deg,#7a4f16,#f3e0a8 45%,#c9923a 70%,#6a4210);box-shadow:0 1px 3px rgba(0,0,0,.6)}
-.handle{position:absolute;left:50%;bottom:-8px;width:20px;height:44px;margin-left:-10px;border-radius:10px;
+.handle{position:absolute;left:50%;bottom:-8px;width:20px;height:44px;margin-left:-10px;border-radius:10px;will-change:transform;
   background:linear-gradient(90deg,#8a5a10,#fff3c8 40%,#f3c66a 60%,#7a4f16);box-shadow:0 4px 10px rgba(0,0,0,.6),0 0 12px rgba(243,198,106,.5),inset 0 0 0 1px #5a3a0c}
 .handle i{position:absolute;left:3px;right:3px;top:8px;bottom:8px;border-radius:6px;background:repeating-linear-gradient(180deg,rgba(90,58,16,.6) 0 2px,transparent 2px 5px)}
 .handle::before{content:"";position:absolute;inset:-18px -14px}
@@ -610,7 +610,7 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
 #stage .win3d .medal .shine{inset:10px;transform:none;background:linear-gradient(135deg,rgba(255,255,255,.3),transparent 42%);pointer-events:none}
 #stage .win3d .nm{bottom:-22px;z-index:1;font-size:13px;font-weight:800;color:#ffe9b0;text-shadow:0 1px 4px rgba(0,0,0,.9),0 0 8px rgba(0,0,0,.6);white-space:nowrap}
 #stage.showing .rope,#stage.showing #pullHint{visibility:hidden;pointer-events:none}
-#stage.showing #dice{opacity:.18;transition:opacity .25s}
+#stage.showing #dice{opacity:1}
 
 #board .ped .stack{display:block;position:absolute;z-index:3;right:8%;bottom:30%;width:26px;height:54px;pointer-events:none}
 #board .ped .stack i{position:absolute;left:0;width:26px;height:9px;border-radius:50%;border:1px solid rgba(0,0,0,.4);
@@ -642,6 +642,7 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
   text-shadow:0 0 8px rgba(255,200,60,.95),0 0 18px rgba(243,198,106,.8),0 2px 4px rgba(0,0,0,.75);transform:translate(-50%,0)}
 .pay-float.me{color:#fff6c8;font-size:17px}
 #lobby .bal.win-glow{box-shadow:inset 0 1px 0 rgba(255,230,160,.15),0 0 0 1px #f3d991,0 0 16px rgba(243,198,106,.9)}
+.win-toast{position:fixed;z-index:90;pointer-events:none;font:800 22px var(--num);color:#ffe29a;white-space:nowrap;text-shadow:0 0 8px rgba(255,200,60,1),0 0 18px rgba(243,198,106,.9),0 2px 4px rgba(0,0,0,.8);transform:translate(-50%,0)}
 
 /* v20：CSS 矩形押注板 + 屏幕中央开奖层 */
 #board .ped.win .fig,#board .ped:hover .fig{transform:none}
@@ -1031,7 +1032,7 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
 }
 #stage.showing .rope,
 #stage.showing #pullHint{visibility:hidden; pointer-events:none}
-#stage.showing #dice{opacity:.22}
+#stage.showing #dice{opacity:1}
 #stage.showing #cdBox{display:none}
 
 /* rules sheet: keep live look, slightly clearer new-rule emphasis */

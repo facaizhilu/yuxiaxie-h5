@@ -255,7 +255,7 @@ function pull(c) {
   const u = c.user, now = Date.now();
   let cur = norm(u.cur);
   if (cur && (cur.released || 0) >= 3) return;                       // 本局已拉过，忽略重复拉绳
-  if (!cur && u.settledAt && now - u.settledAt < 12000) return;       // 结算后短时间内的重复拉绳，不再新开空局
+  if (!cur && u.settledAt && now - u.settledAt < 2000) return;        // 仅忽略结算后瞬间的重复拉绳；未下注的自动拉绳仍开新局
   if (u.lastPull && now - u.lastPull < 1500) return send(c.ws, { t: 'pullfail', error: '请稍候' });
   u.lastPull = now;
   if (!cur) { db.round++; cur = { id: db.round, bets: ZERO(), pair: ZERO(), triple: ZERO(), result: [crypto.randomInt(6), crypto.randomInt(6), crypto.randomInt(6)], released: 0 }; }

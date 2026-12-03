@@ -405,6 +405,25 @@ function popPayout(cell, amount, kind) {
     { transform: 'translate(-50%,-92px) scale(.9)', opacity: 0 }
   ], { duration: 1450, easing: 'cubic-bezier(.2,.7,.2,1)' }).onfinish = () => el.remove();
 }
+function showWinToast(amount) {
+  if (!(amount > 0)) return;
+  document.querySelectorAll('.win-toast').forEach((el) => el.remove());
+  const el = document.createElement('div');
+  el.className = 'win-toast';
+  el.textContent = '+0';
+  const bal = document.querySelector('#lobby .bal') || $('#balance');
+  const b = bal ? bal.getBoundingClientRect() : { left: innerWidth * 0.5, width: 0, bottom: 80 };
+  el.style.left = (b.left + b.width / 2) + 'px';
+  el.style.top = (b.bottom + 8) + 'px';
+  document.body.appendChild(el);
+  rollNum(el, 0, amount, 520, '+');
+  el.animate([
+    { transform: 'translate(-50%,0) scale(.7)', opacity: 0 },
+    { transform: 'translate(-50%,0) scale(1.08)', opacity: 1, offset: 0.14 },
+    { transform: 'translate(-50%,-6px) scale(1)', opacity: 1, offset: 0.72 },
+    { transform: 'translate(-50%,-14px) scale(.96)', opacity: 0 }
+  ], { duration: 1800, easing: 'cubic-bezier(.2,.7,.2,1)' }).onfinish = () => el.remove();
+}
 function chipColor(v) {
   for (let c = CHIPS.length - 1; c >= 0; c--) if (v >= CHIPS[c].v) return CHIPS[c].c;
   return CHIPS[0].c;
@@ -609,11 +628,15 @@ function layout() {
     D: Math.max(50, Math.min(H * 0.3, H - handleY - 24)), drag: 0 };
   stageEl.style.setProperty('--ds', ds + 'px'); stageEl.style.setProperty('--barY', barY + 'px'); stageEl.style.setProperty('--trayY', trayY + 'px');
   hintEl.style.top = (handleY + 26) + 'px';
+  ropeEl.style.top = barY + 'px'; ropeEl.style.height = (handleY - barY) + 'px';
   drawRope(); D.forEach((d) => { if (d.state !== 'roll') place(d); });
 }
 function drawRope() {
-  const top = G.barY, hy = G.handleY + G.drag;
-  ropeEl.style.top = top + 'px'; ropeEl.style.height = (hy - top) + 'px';
+  if (!G.handleY) return;
+  const rest = Math.max(1, G.handleY - G.barY), d = G.drag || 0;
+  const line = ropeEl.querySelector('.rope-line');
+  if (line) line.style.transform = 'scaleY(' + ((rest + d) / rest) + ')';
+  handleEl.style.transform = 'translateY(' + d + 'px)';
 }
 // 四元数：骰子从「正面朝前」连续翻滚到「结果面朝上」，中途不跳面
 const qa = (x, y, z, deg) => { const h = deg * Math.PI / 360, s2 = Math.sin(h); return [Math.cos(h), x * s2, y * s2, z * s2]; };
@@ -802,43 +825,77 @@ ropeEl.addEventListener('pointermove', (e) => {
   if (lv > drag.lv) { SND.notch(2); if (navigator.vibrate) navigator.vibrate(15); }
   drag.lv = lv; drawRope();
 });
+let autoPulling = false, ropeRaf = 0;
+const easeInOut = (k) => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+function ropeAbort() { return pulling || S.phase !== 'bet' || canceling; }
+function ropeMotion(from, to, ms, at, done, tok) {
+  cancelAnimationFrame(ropeRaf);
+  const t0 = performance.now();
+  const f = (n) => {
+    if (tok != null && (tok !== autoPullTok || ropeAbort())) { ropeRaf = 0; autoPulling = false; G.drag = 0; drawRope(); return; }
+    const k = Math.min(1, (n - t0) / ms);
+    G.drag = at(k, from, to); drawRope();
+    if (k < 1) ropeRaf = requestAnimationFrame(f);
+    else { ropeRaf = 0; if (done) done(); }
+  };
+  ropeRaf = requestAnimationFrame(f);
+}
+// 自然下拉：加速拉满 → 轻微过冲 → 回弹，全程只用 transform
+function pullCurve(k, from, to) {
+  if (k < 0.68) return from + (to - from) * easeInOut(k / 0.68);
+  if (k < 0.80) { const u = (k - 0.68) / 0.12; return to + (to * 0.07) * Math.sin(u * Math.PI / 2); }
+  const u = (k - 0.80) / 0.20;
+  return to * 1.07 + (to * 0.90 - to * 1.07) * (1 - Math.pow(1 - u, 2));
+}
 function ropeSpring() {
-  const from = G.drag, t0 = performance.now();
-  const f = (n) => { const k = Math.min(1, (n - t0) / 260); G.drag = from * Math.pow(1 - k, 3) * (1 + 0.15 * Math.sin(k * 9)); drawRope(); if (k < 1) requestAnimationFrame(f); else { G.drag = 0; drawRope(); } };
-  requestAnimationFrame(f);
-  SND.ropeBack();
+  const from = G.drag || 0;
+  if (SND.ropeBack) SND.ropeBack();
+  ropeMotion(from, 0, 280, (k, a) => a * Math.pow(1 - k, 3) * (1 + 0.15 * Math.sin(k * 9)), () => { G.drag = 0; drawRope(); });
+}
+function releaseAndPull(fromAuto, tok) {
+  if (tok != null && (tok !== autoPullTok || ropeAbort())) { autoPulling = false; G.drag = 0; drawRope(); return; }
+  autoPulling = false;
+  ropeSpring();
+  doPull(fromAuto);
 }
 function endDrag(e) {
   if (!drag || (e && e.pointerId !== drag.id)) return;
   const lv = drag.lv; drag = null;
-  ropeSpring();
-  if (lv && canPull()) doPull(); else armHint();
+  if (lv && canPull()) {
+    autoPulling = true;
+    const from = G.drag || 0, to = Math.min(G.D, Math.max(from, from + 16)), tok = ++autoPullTok;
+    if (SND.ropePull) SND.ropePull();
+    ropeMotion(from, to, 340, pullCurve, () => releaseAndPull(false, tok), tok);
+  } else { ropeSpring(); armHint(); }
 }
 ropeEl.addEventListener('pointerup', endDrag); ropeEl.addEventListener('pointercancel', endDrag);
 function doPull(fromAuto) {
   if (pulling || S.phase !== 'bet' || canceling) return false;
   if (!ws || ws.readyState !== 1) { toast('网络连接中，请稍候'); return false; }
-  if (!fromAuto && SND.ropePull) SND.ropePull();
   autoPullTok++;
+  autoPulling = false;
   pulling = true; stopCountdown();
-  try { ws.send(JSON.stringify({ t: 'pull' })); } catch (_) { pulling = false; resumeCountdown(); return false; }
+  clearTimeout(pullWait);
+  pullWait = setTimeout(() => { if (pulling && S.phase === 'bet') { pulling = false; resumeCountdown(); } }, 3500);
+  try { ws.send(JSON.stringify({ t: 'pull' })); } catch (_) { pulling = false; clearTimeout(pullWait); resumeCountdown(); return false; }
   return true;
 }
-// 倒计时到 0：自动拉绳（未下注也开一局，只展示结果）
+let pullWait = 0;
+
+// 倒计时到 0：自动拉绳（未下注也开一局，只展示结果）。进行中不得被 tickCd 重入打断。
 function autoPull() {
-  if (pulling || S.phase !== 'bet' || drag || S.inflight || outbox.length || canceling) return;
+  if (pulling || autoPulling || S.phase !== 'bet' || drag || S.inflight || outbox.length || canceling) return;
   if (!ws || ws.readyState !== 1) return;
+  autoPulling = true;
   hideHint();
+  const from = G.drag || 0, to = Math.max(G.D * 0.92, Math.min(G.D, 160)), tok = ++autoPullTok;
   if (SND.ropePull) SND.ropePull();
-  const t0 = performance.now(), to = Math.max(G.D * 0.92, Math.min(G.D, 160)), tok = ++autoPullTok;
-  const f = (n) => {
-    if (tok !== autoPullTok || pulling || S.phase !== 'bet' || canceling) { G.drag = 0; drawRope(); return; }
-    const k = Math.min(1, (n - t0) / 520); G.drag = to * k * k; drawRope();
-    if (k < 1) requestAnimationFrame(f); else { ropeSpring(); doPull(true); }
-  };
-  SND.notch(2); requestAnimationFrame(f);
+  SND.notch(2);
+  ropeMotion(from, to, 720, pullCurve, () => releaseAndPull(true, tok), tok);
 }
 window.__pull = () => { if (canPull()) { SND.ropeBack(); doPull(); } };   // 调试 / 自动化测试用
+window.__autoPull = () => autoPull();
+window.__endCd = () => { cdEnd = Date.now(); tickCd(); };
 
 // 拉绳提示箭头：下注后一段时间没拉才出现
 let hintT;
@@ -906,6 +963,7 @@ function tickCd() {
 
 // ================= 回合流程 =================
 function onDrop(m) {
+  clearTimeout(pullWait);
   hideHint(); stopCountdown(); SND.release(); flipPlank();
   S.phase = 'drop'; board.classList.add('locked');
   placeLandings().forEach((p, i) => { D[i].lx = p[0]; D[i].ly = p[1]; D[i].yawP = p[2]; });
@@ -944,7 +1002,7 @@ function showResult(m) {
     if (ov) { ov.hidden = true; ov.classList.remove('feature'); }
     if (bao) bao.hidden = true;
     if (pop) { pop.className = 'result-pop'; pop.innerHTML = ''; }
-    if (win > 0) SND.win(win - bet >= bet * 2 || win >= 10000);
+    if (win > 0) { SND.win(win - bet >= bet * 2 || win >= 10000); showWinToast(win); }
     else if (bet > 0) { renderBalance(); SND.lose(); }
     else renderBalance();
     payoutAnim(snap, cnt, prevBal, m.balance, win, false);
@@ -996,10 +1054,11 @@ function showBigWin(kind, fi, total, m) {
 let resetT, resetAt = 0;
 function resetRound(nextRound) {
   if (S.phase === 'bet' && !pendingSettle && !D.some((d) => d.state === 'roll') && !board.classList.contains('locked')) return;
-  clearTimeout(resetT); resetAt = 0;
+  clearTimeout(resetT); clearTimeout(pullWait); resetAt = 0;
   S.phase = 'bet'; S.released = 0; S.mine = {}; S.minePair = {}; S.mineTriple = {}; pulling = false; pendingSettle = null;
-  canceling = false; S._cancelSent = false; outbox.length = 0; autoPullTok++;
-  document.querySelectorAll('.pay-float, .fly-chip').forEach((el) => el.remove()); flyN = 0;
+  canceling = false; S._cancelSent = false; outbox.length = 0; autoPullTok++; autoPulling = false;
+  cancelAnimationFrame(ropeRaf); ropeRaf = 0; G.drag = 0; drawRope();
+  document.querySelectorAll('.pay-float, .fly-chip, .win-toast').forEach((el) => el.remove()); flyN = 0;
   peds.forEach((t) => { t.classList.remove('win', 'dim'); t.querySelectorAll('.spot.hit').forEach((x) => x.classList.remove('hit')); }); board.classList.remove('locked');
   stageEl.classList.remove('showing');
   const ov = $('#resultOverlay'); if (ov) { ov.hidden = true; ov.classList.remove('feature'); }
