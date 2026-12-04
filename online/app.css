@@ -794,6 +794,22 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
   filter:saturate(.9) contrast(1.06) !important;
   pointer-events:none;
 }
+/* Peacock only: tall, wide-top tail must sit fully below the 两连/三连 plaques.
+   iOS Safari often ignores percentage max-height on this flex item, so pin the
+   image to an inset box (top below the plaques, bottom unchanged). Other cells untouched. */
+#board .ped[data-i="0"] .fig{
+  position:absolute !important;
+  left:0; right:0;
+  bottom:2px;
+  top:auto;
+  width:auto !important;
+  height:auto !important;
+  max-width:96% !important;
+  max-height:calc(100% - 54px) !important;
+  margin:0 auto;
+  object-fit:contain;
+  object-position:center bottom;
+}
 #board .ped .nm{display:none !important}
 
 /* footer: stack above full Arabic amount; never crop coins or digits */
