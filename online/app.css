@@ -740,6 +740,7 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
 #board .ped{
   --spotH:46px;
   --footH:33px;
+  container-type:size;
   position:relative;
   z-index:2;
   margin:0; padding:0;
@@ -764,15 +765,14 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
     inset 0 0 18px rgba(24,12,4,.4);
 }
 
-/* main animal — ~60–70% of the cell, complete; sits below the plaques so heads stay clear */
+/* main animal — fixed-size non-flex box; figure is absolutely bottom-aligned
+   and slightly smaller (~12%) so heads/tails clear the 两连/三连 plaques on iOS. */
 #board .ped .main{
   position:absolute;
   left:0; right:0;
   top:0;
   bottom:0;
-  display:flex;
-  align-items:flex-end;
-  justify-content:center;
+  display:block;
   margin:0; padding:0 1px 2px;
   border:0; background:transparent;
   box-shadow:none; overflow:visible;
@@ -780,35 +780,25 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
   -webkit-tap-highlight-color:transparent;
 }
 #board .ped .fig{
-  position:static !important;
-  display:block;
-  flex:none !important;
-  width:auto !important;
-  height:auto !important;
-  max-width:96% !important;
-  max-height:calc(100% - var(--spotH)) !important;
-  object-fit:contain;
-  object-position:center bottom;
-  padding:0; margin:0 auto;
-  transform:none !important;
-  filter:saturate(.9) contrast(1.06) !important;
-  pointer-events:none;
-}
-/* Peacock only: tall, wide-top tail must sit fully below the 两连/三连 plaques.
-   iOS Safari often ignores percentage max-height on this flex item, so pin the
-   image to an inset box (top below the plaques, bottom unchanged). Other cells untouched. */
-#board .ped[data-i="0"] .fig{
   position:absolute !important;
   left:0; right:0;
   bottom:2px;
   top:auto;
+  display:block;
   width:auto !important;
-  height:auto !important;
   max-width:96% !important;
-  max-height:calc(100% - 54px) !important;
+  /* Explicit height (not flex max-height) so iOS Safari honors the size.
+     ~12% smaller than the previous 100% - 46px slot, consistently on all 6 cells. */
+  height:calc((100% - var(--spotH)) * 0.88) !important;
+  height:calc((100cqh - var(--spotH)) * 0.88) !important;
+  max-height:none !important;
   margin:0 auto;
   object-fit:contain;
   object-position:center bottom;
+  padding:0;
+  transform:none !important;
+  filter:saturate(.9) contrast(1.06) !important;
+  pointer-events:none;
 }
 #board .ped .nm{display:none !important}
 
@@ -1004,6 +994,8 @@ input{-webkit-user-select:text;user-select:text;font-size:16px!important;letter-
   pointer-events:none;
 }
 .result-overlay[hidden]{display:none !important}
+.result-overlay{opacity:1; transition:opacity .4s linear}
+.result-overlay.out{opacity:0}
 .result-overlay .win3d{
   position:relative; left:auto; right:auto; top:auto; bottom:auto;
   z-index:1; width:auto; max-width:92vw;

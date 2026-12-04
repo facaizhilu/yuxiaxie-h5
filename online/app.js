@@ -405,7 +405,7 @@ function popPayout(cell, amount, kind) {
     { transform: 'translate(-50%,-92px) scale(.9)', opacity: 0 }
   ], { duration: 1450, easing: 'cubic-bezier(.2,.7,.2,1)' }).onfinish = () => el.remove();
 }
-let winToastT = 0;
+let winToastT = 0, revealT = 0;
 function showWinToast(amount) {
   if (!(amount > 0)) return;
   const el = $('#winToast');
@@ -967,7 +967,27 @@ function onDrop(m) {
   m.drops.forEach((d, k) => { S.released = Math.max(S.released, d.i + 1); rollDie(d.i, d.s, 0.06 + k * 0.012); });
   if (m.done) pendingSettle = m;
 }
+function showResultReveal(r) {
+  const ov = $('#resultOverlay'), w3 = $('#win3d');
+  if (!ov || !w3) return;
+  clearTimeout(revealT);
+  ov.hidden = false;
+  ov.classList.remove('feature', 'out');
+  w3.innerHTML = (r || []).map((s, k) => `<div class="mw" style="--k:${k}"><div class="medal"><i class="edge"></i><div class="face"><img src="${IMG(s)}" alt=""></div><i class="shine"></i></div><span class="nm">${SYMS[s].name}</span></div>`).join('');
+  retrigger(w3, 'go');
+}
+function fadeResultReveal() {
+  const ov = $('#resultOverlay');
+  if (ov && !ov.hidden) ov.classList.add('out');
+}
+function hideResultReveal() {
+  clearTimeout(revealT); revealT = 0;
+  const ov = $('#resultOverlay'), w3 = $('#win3d');
+  if (ov) { ov.hidden = true; ov.classList.remove('feature', 'out'); }
+  if (w3) { w3.classList.remove('go'); w3.innerHTML = ''; }
+}
 function showResult(m) {
+
   const r = m.result, cnt = m.counts;
   const prevBal = S.balance;
   const snap = { mine: { ...S.mine }, pair: { ...S.minePair }, triple: { ...S.mineTriple }, pool: S.pool.slice(), poolPair: S.poolPair.slice(), poolTriple: S.poolTriple.slice() };
@@ -986,7 +1006,8 @@ function showResult(m) {
   const ov = $('#resultOverlay'), pop = $('#resultPop'), bao = $('#bao');
   let resetMs = 5200;
   if (kind && sideWin > 0) {
-    // 仅当玩家赢了两连 / 三连才出特写（金额连跳）；其它情况一律不弹特写
+    // 两连 / 三连中奖：只走大特写（金额连跳），不叠普通开奖层
+    hideResultReveal();
     if (ov) ov.hidden = true;
     if (bao) bao.hidden = true;
     if (pop) { pop.className = 'result-pop'; pop.innerHTML = ''; }
@@ -995,11 +1016,20 @@ function showResult(m) {
     payoutAnim(snap, cnt, prevBal, m.balance, win, true);
     resetMs = 7600;
   } else {
-    // 普通中奖、开出两连/三连但未中侧注、未中奖、未下注：不弹特写，只正常加分
-    if (ov) { ov.hidden = true; ov.classList.remove('feature'); }
+    // 每局开奖后都居中展示三只开出的动物（含未下注），约 1.8s 后淡出；
+    // 普通中奖金额在特写淡出后再弹出，避免与奖章重叠。
     if (bao) bao.hidden = true;
     if (pop) { pop.className = 'result-pop'; pop.innerHTML = ''; }
-    if (win > 0) { SND.win(win - bet >= bet * 2 || win >= 10000); showWinToast(win); }
+    showResultReveal(r);
+    clearTimeout(revealT);
+    revealT = setTimeout(() => {
+      fadeResultReveal();
+      revealT = setTimeout(() => {
+        hideResultReveal();
+        if (win > 0) showWinToast(win);
+      }, 400);
+    }, 1800);
+    if (win > 0) SND.win(win - bet >= bet * 2 || win >= 10000);
     else if (bet > 0) { renderBalance(); SND.lose(); }
     else renderBalance();
     payoutAnim(snap, cnt, prevBal, m.balance, win, false);
@@ -1057,12 +1087,12 @@ function resetRound(nextRound) {
   cancelAnimationFrame(ropeRaf); ropeRaf = 0; G.drag = 0; drawRope();
   document.querySelectorAll('.pay-float, .fly-chip').forEach((n) => n.remove()); flyN = 0;
   clearTimeout(winToastT); const wt = $('#winToast'); if (wt) { wt.hidden = true; wt.className = 'win-toast'; }
+  hideResultReveal();
   peds.forEach((t) => { t.classList.remove('win', 'dim'); t.querySelectorAll('.spot.hit').forEach((x) => x.classList.remove('hit')); }); board.classList.remove('locked');
   stageEl.classList.remove('showing');
-  const ov = $('#resultOverlay'); if (ov) { ov.hidden = true; ov.classList.remove('feature'); }
   const bw = $('#bigwin'); if (bw) { bw.hidden = true; bw.className = 'bigwin'; } cancelAnimationFrame(bwRaf); clearInterval(bwTick);
   const bao = $('#bao'); if (bao) bao.hidden = true;
-  $('#win3d').classList.remove('go'); $('#win3d').innerHTML = ''; $('#ring').classList.remove('hot'); $('#resultPop').classList.remove('go');
+  $('#ring').classList.remove('hot'); $('#resultPop').classList.remove('go');
   randomFaces(); raisePlank();
   D.forEach((d) => { d.state = 'held'; place(d); retrigger(d.el, 'back'); });
   setRound(nextRound != null ? nextRound : S.round + 1); renderAll(); SND.start(); startCountdown();
